@@ -1,8 +1,9 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, MicOff } from 'lucide-react';
-import { avatarPose, cameraPitch, FIRST_PERSON_PITCH, FIRST_PERSON_WALK_SPEED, firstPersonWalk, paintBar, partnerFacing, seatWalk, swapWalk, walkCue, wrapFacing } from './bar-scene';
+import { TABLE_LAMPS, LAMP_SLIDE_MS, lampSlideAt, shellLampTargets, avatarPose, cameraPitch, FIRST_PERSON_PITCH, FIRST_PERSON_WALK_SPEED, firstPersonWalk, paintBar, partnerFacing, seatWalk, swapWalk, walkCue, wrapFacing, shellTrayPosition } from './bar-scene';
 import { createBarRenderer } from './bar-renderer';
 import './bar-scene.css';
+import {SHELL_SHUFFLE_MS} from './shell-game';
 
 const views = [
   ['third', '3D 3인칭', '내 캐릭터와 바 전체를 함께 봐요.'],
@@ -13,22 +14,24 @@ const MIN_FRAME_MS = 32;
 const AMBIENT_FRAME_MS = 160;
 const liquidTime = seconds => Math.ceil(Math.max(0,seconds)/5)*5;
 
-export function BarViewOptions({ view, onChange }) {
+export function BarViewOptions({ view, onChange, lockedFirst=false }) {
   return <div className="bar-view-options" role="group" aria-label="시점 선택">
     {views.map(([id, name, description]) => (
-      <button type="button" key={id} aria-pressed={view === id} autoFocus={view === id} onClick={() => onChange(id)}>
-        <span><strong>{name}</strong><small>{description}</small></span>
+      <button type="button" key={id} disabled={lockedFirst&&id!=='first'} aria-pressed={view === id} autoFocus={view === id} onClick={() => onChange(id)}>
+        <span><strong>{name}</strong><small>{lockedFirst&&id!=='first'?'게임 중에는 1인칭으로 진행해요.':description}</small></span>
         {view === id && <Check size={18} aria-hidden="true"/>}
       </button>
     ))}
   </div>;
 }
 
-export function BarScene({ view, seat, memberId, gender, facing, partners, drinkId, seconds, elapsed, seatNeutralClock, guests, renderSeat, renderSeatReaction, onUnavailable, onOpenSeats, onFacingChange, moving, onMotionChange, seatPickerRef, onCue, micOff, theme, drinks, children }) {
+export function BarScene({ view, seat, memberId, gender, facing, partners, drinkId, seconds, elapsed, seatNeutralClock, guests, renderSeat, renderSeatReaction, onUnavailable, onOpenSeats, onFacingChange, moving, onMotionChange, seatPickerRef, onCue, micOff, theme, drinks, shellGames = [], gameClock, shellLookRequest, renderShellGame, children }) {
   const canvas = useRef(null);
   const depthCanvas = useRef(null);
   const depth = useRef(null);
   const markers = useRef(null);
+  const shellMarkers=useRef(null);
+  const lampMotion=useRef({from:TABLE_LAMPS,to:TABLE_LAMPS,startedAt:0});
   const reactions = useRef(null);
   const previous = useRef(new Map());
   const moves = useRef(new Map());
@@ -40,6 +43,19 @@ export function BarScene({ view, seat, memberId, gender, facing, partners, drink
     id,seat,gender,facing,drinkId,seconds:liquidTime(seat===11&&!seatNeutralClock ? seconds : seconds-elapsed),
   })).sort((a,b)=>a.id.localeCompare(b.id)));
   const visiblePartners = JSON.stringify(Object.entries(partners).sort());
+  const visibleShellGames=JSON.stringify(shellGames);
+  const clockOffset=useRef(0);
+  const myShell=shellGames.find(game=>game.players.includes(memberId));
+  useLayoutEffect(()=>{
+    if(view!=='first'||!myShell)return;
+    const [x,z]=shellTrayPosition(myShell.seats);
+    const pose=avatarPose(seat);
+    const target=Math.atan2(x-pose.position[0],z-pose.position[1]);
+    onFacingChange(wrapFacing((pose.yaw-target)*180/Math.PI));
+    setPitch(-.30);
+  },[myShell?.id,shellLookRequest,view,seat]);
+  const previousClock=useRef(null);
+  if(gameClock && gameClock!==previousClock.current){clockOffset.current=gameClock-Date.now();previousClock.current=gameClock;}
 
   function turnBy(degrees) {
     onFacingChange(value => wrapFacing(value + degrees));
@@ -98,6 +114,7 @@ export function BarScene({ view, seat, memberId, gender, facing, partners, drink
     const context = scene.getContext('2d');
     if (!context) { onUnavailable('flat'); return; }
     const buttons = [...markers.current.children];
+    const liveGames=JSON.parse(visibleShellGames);
     const myId = memberId || 'me';
     const scenePartners = Object.fromEntries(JSON.parse(visiblePartners));
     const people = [
@@ -108,6 +125,10 @@ export function BarScene({ view, seat, memberId, gender, facing, partners, drink
     const updated = new Map(people.map(person => [person.id, person.seat]));
     const changedAt = performance.now();
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const lampTargets=shellLampTargets(liveGames);
+    if(JSON.stringify(lampTargets)!==JSON.stringify(lampMotion.current.to)){
+      lampMotion.current={from:lampSlideAt(lampMotion.current,changedAt),to:lampTargets,startedAt:changedAt-(reduceMotion?LAMP_SLIDE_MS:0)};
+    }
     for (const id of rotations.current.keys()) if (!updated.has(id)) rotations.current.delete(id);
     for (const person of people) {
       const partner = scenePartners[person.mine ? 'me' : person.id];
@@ -220,13 +241,16 @@ export function BarScene({ view, seat, memberId, gender, facing, partners, drink
         }
         return { ...person, chairAngle, pose };
       });
-      const points = paintBar(context, width, height, view, poses, poses[0].pose, pitch, depth.current, theme, animateDecor ? now : 0);
+      const points = paintBar(context, width, height, view, poses, poses[0].pose, pitch, depth.current, theme, animateDecor ? now : 0, {games:liveGames,now:Date.now()+clockOffset.current,lamps:lampSlideAt(lampMotion.current,now)});
+      (points.shells||[]).forEach((point,i)=>{const wrap=shellMarkers.current.children[i];if(!wrap)return;wrap.hidden=!point;if(point){wrap.style.setProperty('--table-x',`${point.left}px`);wrap.style.setProperty('--table-y',`${point.top}px`);wrap.style.setProperty('--table-hit-width',`${Math.max(120,Math.max(...point.cups.map(c=>c.left))-Math.min(...point.cups.map(c=>c.left))+50)}px`);wrap.style.setProperty('--table-hit-height',`${Math.max(80,Math.max(...point.cups.map(c=>c.top))-Math.min(...point.cups.map(c=>c.top))+80)}px`);const cups=[...wrap.querySelectorAll('[data-shell-cup]')];const spread=Math.max(1,100/(Math.max(...point.cups.map(c=>c.left))-Math.min(...point.cups.map(c=>c.left))||100));cups.forEach((button,slot)=>{button.style.setProperty('--choice-x',`${90+(point.cups[slot].left-point.left)*spread}px`);button.style.setProperty('--choice-y',`${point.cups[slot].top-point.top-40}px`);});}});
       const visiblePoints = view !== 'first' ? points : points.map(point =>
         point && !points.some(other => other && other.depth < point.depth
           && Math.hypot(point.left - other.left, point.top - other.top) < 24) ? point : null
       );
       visiblePoints.forEach((point, i) => {
         const marker = buttons[i];
+        const obscuresGame=view==='first' && !guests.some(g=>g.seat===i) && i!==seat && (points.shells||[]).some(game=>game && Math.abs(point?.left-game.left)<100 && Math.abs(point?.top-game.top)<42);
+        if(obscuresGame)point=null;
         const reaction = reactions.current.children[i];
         const retainFocus = marker.contains(document.activeElement);
         marker.hidden = !point && !retainFocus;
@@ -249,7 +273,7 @@ export function BarScene({ view, seat, memberId, gender, facing, partners, drink
         reaction.style.setProperty('--spot-y', `${point.top}px`);
         marker.style.zIndex = Math.max(1, Math.floor(1000 - point.depth * 35));
       });
-      if (moves.current.size || turning) redraw();
+      if (moves.current.size || turning || now-lampMotion.current.startedAt<LAMP_SLIDE_MS || (!reduceMotion && liveGames.some(game=>game.phase!=='revealed' && Date.now()+clockOffset.current<game.startedAt+SHELL_SHUFFLE_MS))) redraw();
       else if (animateDecor) ambientTimer = window.setTimeout(redraw, AMBIENT_FRAME_MS);
     }
     function redraw() {
@@ -260,7 +284,7 @@ export function BarScene({ view, seat, memberId, gender, facing, partners, drink
     redraw();
     document.addEventListener('visibilitychange', redraw);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); clearTimeout(ambientTimer); document.removeEventListener('visibilitychange', redraw); };
-  }, [view, seat, memberId, gender, facing, visiblePartners, drinkId, liquidSeconds, seatNeutralClock, visibleGuests, pitch, theme, drinks, onUnavailable, onMotionChange, onCue]);
+  }, [view, seat, memberId, gender, facing, visiblePartners, drinkId, liquidSeconds, seatNeutralClock, visibleGuests, visibleShellGames, pitch, theme, drinks, onUnavailable, onMotionChange, onCue]);
 
   const first = view === 'first';
   return <>
@@ -279,6 +303,7 @@ export function BarScene({ view, seat, memberId, gender, facing, partners, drink
       <div className="bar-scene-reactions" ref={reactions} aria-hidden="true">
         {Array.from({length:12}, (_, i) => <div key={i} className="bar-scene-reaction-anchor">{renderSeatReaction(i)}</div>)}
       </div>
+      <div className="bar-shell-tables" ref={shellMarkers}>{shellGames.map(game=><div className="bar-shell-game-wrap" key={game.id}>{renderShellGame(game)}</div>)}</div>
       {children}
       {first && micOff && <span className="bar-first-mic-off">
         <MicOff size={14} aria-hidden="true"/> 내 마이크 꺼짐

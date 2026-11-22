@@ -1,3 +1,4 @@
+import {pairShellEnabled,changePairShell,addPairShellGames} from '../server/pair-shell-game.js';
 import { BAR_OPERATIONS_DEFAULTS, validateBarOperations } from '../src/bar-operations.js';
 import {fullVoiceReady,FULL_VOICE_VERSION,encryptRecording,decryptRecording} from '../server/full-voice.js';
 import {playReviewReady,playReviewMember} from '../server/play-review.js';
@@ -16,14 +17,14 @@ import {androidAdsConfiguration,startAndroidAd,finishAndroidAd} from '../server/
 import {randomUUID,randomBytes} from 'node:crypto';
 import {checkProfilePhoto,verifyPhoto,warmPhotoVerifier} from '../server/photo-verification.js';
 import {AppError,authenticate,admin,database,rpc,toss,decryptField,isAdult,newToken,hash,dispatchOutbox,sbUrl,signPhoto,photoMatches,skuPoints,findProduct,rewardedAdGroupId,subscriptionSku,isSubscriptionSku,parseTossTime,pushAvailableTemplate,pushReplyTemplate,isProduction,identityKey} from '../server/platform.js';
-const snapshot = args => safetySnapshot(args, {database,rpc});
+const snapshot = async args => addPairShellGames(await safetySnapshot(args, {database,rpc}),{database});
 async function readBarOperations() {
  const [row]=await database('hb_bar_operations?id=eq.1&select=settings,revision');
  if(!row)throw new AppError('운영 설정을 불러오지 못했어요.',503);
  return {settings:validateBarOperations({...BAR_OPERATIONS_DEFAULTS,...row.settings}),revision:row.revision};
 }
 
-const allowedActions=new Set(['state','profile','ticket','read','region','waitlist','enter','order','leave','heartbeat','move','request','respond','cancel','focus-end','preview','signal','ad-start','ad-claim','block']);
+const allowedActions=new Set(['state','profile','ticket','read','region','waitlist','enter','order','leave','heartbeat','move','request','respond','cancel','focus-end','preview','signal','shell-game','ad-start','ad-claim','block']);
 const origins=new Set(['https://honsulbar-app.vercel.app','https://honsulbar.apps.tossmini.com','https://honsulbar.private-apps.tossmini.com','https://honsulbar.web.tossmini.com','https://honsulbar.private-web.tossmini.com']);
 function withPhotos(value,viewer,quick=false){
  const expires=Math.floor(Date.now()/60000)*60+300;
@@ -64,7 +65,7 @@ export default async function handler(req,res) {
   let body=req.body||{};if(typeof body==='string')body=JSON.parse(body);
   if(JSON.stringify(body).length>1500000)throw new AppError('요청이 너무 커요.',413);
   const action=req.method==='GET'?'config':body.action;
-  if(action==='config')return res.json({tossSfuReady:!fullVoiceReady()&&!voiceEvidenceReady()&&tossSfuReady(),tossSfuPilot:!fullVoiceReady()&&!voiceEvidenceReady()?tossSfuPilot():null,tossVoiceRelayReady:tossVoiceRelayReady(),playReviewReady:playReviewReady(),accountTransferReady:process.env.HB_ACCOUNT_TRANSFER_ENABLED==='1',ageTestReady:ageTestReady(),androidPushReady:androidPushReady(),androidAuthReady:process.env.HB_ANDROID_AUTH_ENABLED==='1',voiceEvidenceReady:voiceEvidenceReady()&&!fullVoiceReady(),signupConsentReady:true,fullVoiceReady:fullVoiceReady(),voiceConsentVersion:VOICE_CONSENT_VERSION,apiReady:!!(sbUrl()&&process.env.SUPABASE_SERVICE_ROLE_KEY),loginReady:!!(process.env.TOSS_CLIENT_CERT_BASE64&&process.env.TOSS_CLIENT_KEY_BASE64&&process.env.TOSS_DECRYPTION_KEY&&process.env.TOSS_AAD),devLogin:!isProduction()&&process.env.HB_DEV_LOGIN==='1',supabaseUrl:sbUrl(),supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_ANON_KEY||'',adGroupId:rewardedAdGroupId(),products:skuPoints(),subscriptionSku:subscriptionSku(),pushAvailableTemplate:pushAvailableTemplate(),pushReplyTemplate:pushReplyTemplate(),iceServers:process.env.WEBRTC_ICE_SERVERS?JSON.parse(process.env.WEBRTC_ICE_SERVERS):[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]});
+  if(action==='config')return res.json({shellGamesReady:pairShellEnabled(),tossSfuReady:!fullVoiceReady()&&!voiceEvidenceReady()&&tossSfuReady(),tossSfuPilot:!fullVoiceReady()&&!voiceEvidenceReady()?tossSfuPilot():null,tossVoiceRelayReady:tossVoiceRelayReady(),playReviewReady:playReviewReady(),accountTransferReady:process.env.HB_ACCOUNT_TRANSFER_ENABLED==='1',ageTestReady:ageTestReady(),androidPushReady:androidPushReady(),androidAuthReady:process.env.HB_ANDROID_AUTH_ENABLED==='1',voiceEvidenceReady:voiceEvidenceReady()&&!fullVoiceReady(),signupConsentReady:true,fullVoiceReady:fullVoiceReady(),voiceConsentVersion:VOICE_CONSENT_VERSION,apiReady:!!(sbUrl()&&process.env.SUPABASE_SERVICE_ROLE_KEY),loginReady:!!(process.env.TOSS_CLIENT_CERT_BASE64&&process.env.TOSS_CLIENT_KEY_BASE64&&process.env.TOSS_DECRYPTION_KEY&&process.env.TOSS_AAD),devLogin:!isProduction()&&process.env.HB_DEV_LOGIN==='1',supabaseUrl:sbUrl(),supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_ANON_KEY||'',adGroupId:rewardedAdGroupId(),products:skuPoints(),subscriptionSku:subscriptionSku(),pushAvailableTemplate:pushAvailableTemplate(),pushReplyTemplate:pushReplyTemplate(),iceServers:process.env.WEBRTC_ICE_SERVERS?JSON.parse(process.env.WEBRTC_ICE_SERVERS):[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]});
   if(action==='login'){
    const code=typeof body.authorizationCode==='string'?body.authorizationCode.trim():'';
    const referrer=String(body.referrer||'').trim().toUpperCase();
@@ -423,6 +424,12 @@ export default async function handler(req,res) {
      profileUpdate={p_member:member,p_session_hash:sessionHash,p_data:data};
     }
    }
+  }
+  if(action==='shell-game') {
+   if(!pairShellEnabled())throw new AppError('게임을 준비 중이에요.',409);
+   const state=await snapshot({p_member:member});
+   const result=await changePairShell({member,data:body.data||{},state,database});
+   return res.json({result,state:withPhotos(await snapshot({p_member:member}),member)});
   }
   if (action === 'enter') {
    const [eligibility] = await database(`hb_members?id=eq.${member}&select=adult,photo_checked`);

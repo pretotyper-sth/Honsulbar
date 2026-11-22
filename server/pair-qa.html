@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>혼술바 · 야바위 플레이와 관전 QA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#202725;color:#f3e3c6;font-family:-apple-system,sans-serif}header{padding:18px 20px}h1{font-size:19px;margin:0 0 8px}p{font-size:13px;line-height:1.65;margin:0;color:#cbb99d}.tools{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:13px}.tools button{border:1px solid #8a7152;border-radius:9px;padding:9px 12px;color:#f4dfb7;background:#49392c;font:inherit;font-size:12px}.tools button:disabled{opacity:.4}.tools output{font-size:12px;color:#cbb99d}main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 12px 14px}section{min-width:0}.role{max-width:390px;margin:6px auto 10px;display:flex;align-items:center;justify-content:space-between;gap:6px}h2{font-size:13px;margin:0}.role a{font-size:11px;color:#e1c497}.qa-phone{position:relative;width:100%;max-width:390px;margin:auto;height:1000px;overflow:hidden;border:1px solid #6c604f;border-radius:14px;background:#2d251f}iframe{position:absolute;left:0;top:0;width:390px;height:1000px;transform-origin:top left;border:0;background:#2d251f}.observer .role{color:#d2e7c7}.observer .qa-phone{border-color:#819477}@media(max-width:600px){main{grid-template-columns:1fr;gap:20px}}
+</style>
+<header><h1>야바위 · 두 사람과 다른 손님의 화면</h1><p>두 참여자는 1인칭으로 플레이하고, 다른 손님은 바 전체에서 구경해요.<br>같은 컵을 고른 뒤 한 명만 확정하면 세 화면에 결과가 함께 나와요.</p><div class="tools"><button data-case="bar-pair-shell">컵 섞기부터 보기</button><button data-case="bar-pair-ready">같은 컵 선택 상태로 보기</button><output id="status" role="status">세 화면은 같은 방에 연결돼 있어요.</output></div></header>
+<main>
+<section><div class="role"><h2>플레이어 1 · 내 화면</h2><a href="/?qa=bar-pair-shell&qaRole=a" target="pair-qa-a">크게 열기 ↗</a></div><div class="qa-phone"><iframe title="내 화면" src="/?qa=bar-pair-shell&qaRole=a"></iframe></div></section>
+<section><div class="role"><h2>플레이어 2 · 상대 화면</h2><a href="/?qa=bar-pair-shell&qaRole=b" target="pair-qa-b">크게 열기 ↗</a></div><div class="qa-phone"><iframe title="상대 화면" src="/?qa=bar-pair-shell&qaRole=b"></iframe></div></section>
+<section class="observer"><div class="role"><h2>다른 손님 · 관전 화면</h2><a href="/?qa=bar-pair-shell&qaRole=c" target="pair-qa-c">크게 열기 ↗</a></div><div class="qa-phone"><iframe title="관전자 화면" src="/?qa=bar-pair-shell&qaRole=c"></iframe></div></section>
+</main>
+<script>
+const observer=new ResizeObserver(entries=>{for(const {target,contentRect} of entries){const scale=Math.min(1,contentRect.width/390);target.querySelector('iframe').style.transform=`scale(${scale})`;target.style.height=`${1000*scale}px`;}});
+document.querySelectorAll('.qa-phone').forEach(phone=>observer.observe(phone));
+async function call(action,data){const response=await fetch('/__pair-qa?role=a',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data})});const result=await response.json();if(!response.ok)throw new Error(result.error);return result;}
+for(const button of document.querySelectorAll('[data-case]'))button.onclick=async()=>{const buttons=document.querySelectorAll('[data-case]');buttons.forEach(b=>b.disabled=true);try{await call('lab-reset',{scenario:button.dataset.case});if(button.dataset.case==='bar-pair-shell')await call('shell-game',{op:'start'});document.getElementById('status').textContent=button.dataset.case==='bar-pair-ready'?'한 사람의 확정만 눌러 보세요.':'공을 보고 따라가세요.';}catch(error){document.getElementById('status').textContent=error.message;}finally{buttons.forEach(b=>b.disabled=false);}};
+</script>
+</html>

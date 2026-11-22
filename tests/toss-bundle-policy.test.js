@@ -44,3 +44,7 @@ test('packed AIT uploads are scanned, not just their source directory',async()=>
   }
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('release archives reject the shell-game QA pages and controls',()=>{
+ for(const marker of ['__pair-lab','__pair-qa','pair-qa-overview','bar-pair-shell','공유 QA','QA 테스트'])assert.throws(()=>assertTossEntry('sources/assets/app.js',Buffer.from(marker)),/QA 진입점/);
+});

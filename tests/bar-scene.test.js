@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { barThemes } from '../src/bar-themes.js';
-import { avatarOutfit, avatarPose, barSeats, cameraPitch, FIRST_PERSON_WALK_SPEED, flatFacingIndicator, firstPersonWalk, barVoice, paintBar, partnerFacing, seatWalk, swapWalk, walkCue, wrapFacing } from '../src/bar-scene.js';
+import { TABLE_LAMPS, LAMP_SLIDE_MS, lampSlideAt, shellLampTargets, shellTrayPosition, avatarOutfit, avatarPose, barSeats, cameraPitch, FIRST_PERSON_WALK_SPEED, flatFacingIndicator, firstPersonWalk, barVoice, paintBar, partnerFacing, seatWalk, swapWalk, walkCue, wrapFacing } from '../src/bar-scene.js';
 
 test('walking sounds follow the steps and play one impact on sitting', () => {
   const walk = seatWalk(0, 5);
@@ -217,4 +217,49 @@ test('the accelerated first-person route reaches each footstep and the seat in h
   assert.ok(cues.includes('step'));
   assert.equal(cues.at(-1), 'sit');
   assert.equal(accelerated.at(accelerated.duration + 12).elapsed, walk.duration + 24);
+});
+
+
+test('games stay between the pair on the counter; obstructing lamps slide aside and restore',()=>{
+ for(const seats of [[0,1],[9,10]]){
+  const game={seats},tray=shellTrayPosition(seats);
+  assert.equal(tray[1],(barSeats[seats[0]][1]+barSeats[seats[1]][1])/2);
+  const targets=shellLampTargets([game]);
+  assert.notDeepEqual(targets,TABLE_LAMPS);
+  const motion={from:TABLE_LAMPS,to:targets,startedAt:100};
+  assert.deepEqual(lampSlideAt(motion,100),TABLE_LAMPS);
+  assert.deepEqual(lampSlideAt(motion,100+LAMP_SLIDE_MS),targets);
+  assert.deepEqual(lampSlideAt({from:targets,to:shellLampTargets([]),startedAt:1000},2000),TABLE_LAMPS);
+ }
+ const games=[{seats:[0,1]},{seats:[2,3]},{seats:[4,5]},{seats:[6,7]},{seats:[9,10]}];
+ for(const [x,z] of shellLampTargets(games))for(const {seats} of games){
+  const [tx,tz]=shellTrayPosition(seats);
+  assert.ok(Math.abs(tx-x)>=1.05||Math.abs(tz-z)>=.65);
+ }
+ const motion={from:TABLE_LAMPS,to:shellLampTargets([{seats:[0,1]}]),startedAt:0};
+ const halfway=lampSlideAt(motion,LAMP_SLIDE_MS/2);
+ assert.notDeepEqual(halfway,motion.from);assert.notDeepEqual(halfway,motion.to);
+ assert.deepEqual(shellTrayPosition([4,5]),[-1.17,1.92]);
+ assert.deepEqual(shellTrayPosition([5,6]),[1.17,1.92]);
+ assert.deepEqual(TABLE_LAMPS,[[-2.78,-2.95],[2.78,-2.95],[0,1.92]]);
+});
+
+test('preview and revealed cups tilt away from a contrasting ball with clear space between both meshes',()=>{
+ const context={canvas:{width:343,height:350},clearRect(){},fillRect(){},createRadialGradient:()=>({addColorStop(){}})};
+ for(const seats of [[4,5],[0,1]])for(const phase of ['playing','revealed']){
+  let mesh;
+  const renderer={draw(faces){mesh=faces;return true;}};
+  const pose=avatarPose(seats[0]);
+  const game={id:'r',players:['me','peer'],seats,seed:42,startedAt:1000,phase,previewCup:1,answer:1};
+  paintBar(context,343,350,'third',[{id:'me',mine:true,seat:seats[0],pose}],pose,undefined,renderer,barThemes[0],0,{games:[game],now:phase==='playing'?1100:6000});
+  const cupColors=['#b47a46','#e1b77d','#8f5d34','#49301f'];
+  const cups=mesh.filter(face=>cupColors.includes(face.color));
+  const ball=mesh.filter(face=>['#ffb1b8','#e44761','#a62b4c'].includes(face.color)).flatMap(face=>face.points);
+  assert.ok(ball.length>0);
+  assert.ok(cups.some(face=>face.points.length===8&&Math.max(...face.points.map(p=>p[1]))-Math.min(...face.points.map(p=>p[1]))>.05));
+  const vertices=cups.flatMap(face=>face.points);
+  const gap=Math.min(...ball.flatMap(p=>vertices.map(q=>Math.hypot(...p.map((v,i)=>v-q[i])))));
+  assert.ok(gap>.09,`cup and ball must remain separate: ${gap}`);
+  assert.ok([...vertices,...ball].flat().every(Number.isFinite));
+ }
 });

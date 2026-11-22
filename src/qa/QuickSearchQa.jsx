@@ -1,5 +1,5 @@
 import React, {useEffect,useRef,useState} from 'react';
-import {scenarios,setScenario} from './quick-search';
+import {scenarios,setScenario,pairLabRequest} from './quick-search';
 import leftVoice from './audio/left.wav?inline';
 import rightVoice from './audio/right.wav?inline';
 import './qa.css';
@@ -95,12 +95,13 @@ export default function QuickSearchQa({App}) {
   const [revision,setRevision]=useState(0);
   const [active,setActive]=useState(initialScenario);
   const [open,setOpen]=useState(false);
-  const view=active==='bar-first'||active==='bar-swap-first'?'first':active==='bar-flat'?'flat':undefined;
+  const view=active==='bar-first'||active==='bar-swap-first'?'first':active==='bar-flat'||active==='bar-pair-flat'?'flat':undefined;
   const retry=active.startsWith('home-camera-retry-')?active.split('-').at(-1):undefined;
   const start=active==='bar-camera'||retry?'profile':active==='home-inquiry'?'inquiry'
     :active.startsWith('bar-swap-') && !['bar-swap-out','bar-swap-no'].includes(active)?'incoming':undefined;
   return <App key={revision} qaView={view} QaDirectionAudio={active==='bar-host-direction'||active==='bar-guest-direction'?DirectionAudio:undefined} qaStart={start} qaPhotoRetry={retry} qaViewGuide={active==='view-guide'} qaControls={
     <>
+      {active.startsWith('bar-pair-') && <div className="qa-pair-tools"><strong>공유 QA · {new URLSearchParams(location.search).get('qaRole')==='b'?'상대':new URLSearchParams(location.search).get('qaRole')==='c'?'관전자':'내 화면'}</strong><div><a target="pair-qa-overview" href="/__pair-lab">동시에 보기</a>{[['a','내 화면'],['b','상대 화면'],['c','관전자']].map(([role,label])=><a key={role} target={"pair-qa-"+role} href={"/?qa="+active+"&qaRole="+role}>{label} 열기</a>)}<button type="button" onClick={()=>pairLabRequest({action:'lab-reset',data:{scenario:active}}).then(()=>setRevision(v=>v+1))}>공유 방 초기화</button></div><small>선택과 결과는 세 화면에 함께 보여요 · 관전자는 구경만 할 수 있어요.</small></div>}
       <button type="button" className="qa-trigger" aria-expanded={open} aria-controls="qa-scenarios" onClick={()=>setOpen(value=>!value)}>QA 테스트</button>
       {open && <section id="qa-scenarios" className="qa-scenarios" aria-label="QA 시나리오" onKeyDown={e=>{if(e.key==='Escape')setOpen(false);}}>
         <div className="qa-heading">
@@ -110,7 +111,8 @@ export default function QuickSearchQa({App}) {
         {scenarios.map(([name,cases])=><div key={name} className="qa-group">
           <h3>{name}</h3>
           <div>
-            {cases.map(([id,label,hint])=><button key={id} type="button" aria-pressed={active===id} onClick={()=>{
+            {cases.map(([id,label,hint])=><button key={id} type="button" aria-pressed={active===id} onClick={async()=>{
+              if(id.startsWith('bar-pair-'))await pairLabRequest({action:'lab-reset',data:{scenario:id}});
               setScenario(id);
               setActive(id);
               setRevision(value=>value+1);

@@ -23,10 +23,11 @@ import { ExitConfirm } from './ExitConfirm';
 import { Glass } from './Glass';
 import { BarMusic } from './BarMusic';
 import { BarWaitingGame } from './BarWaitingGame';
+import { ShellTablePlay, ShellGameInfo, ShellCups, ShellFlatTable } from './ShellGame';
 import { barThemes, themeForBar } from './bar-themes';
 import { BAR_OPERATIONS_DEFAULTS, DRINK_TIME_CHANGED } from './bar-operations';
 import { BarScene, BarViewOptions } from './BarScene';
-import { barVoice, FIRST_PERSON_WALK_SPEED, flatFacingIndicator, partnerFacing } from './bar-scene';
+import { shellTrayPosition, shellLampTargets, flatTableAnchor, barVoice, FIRST_PERSON_WALK_SPEED, flatFacingIndicator, partnerFacing } from './bar-scene';
 import { SEATS as positions, POINT_PACKS, SUBSCRIPTIONS, adjacent } from './social';
 import { AdminPage } from './admin';
 import './style.css';
@@ -221,6 +222,8 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const [verificationStartedAt, setVerificationStartedAt] = useState(0);
   const verificationController = useRef(null);
   const [now, setNow] = useState(Date.now());
+  const [shellDialog,setShellDialog] = useState(null);
+  const [shellLookRequest,setShellLookRequest] = useState(0);
   const [barView, setBarView] = useState(qaView || 'third');
   const [viewGuideMember, setViewGuideMember] = useState(null);
   const seenViewGuide = useRef(new Set());
@@ -382,6 +385,13 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     return result;
   }, [server?.partners, me]);
   const activeFocus = partners.me;
+  const shellGames=server?.shellGames||[];
+  const shellEnabled=server?.shellGamesEnabled||config?.shellGamesReady;
+  const ownShellGame=shellGames.find(game=>game.players.includes(me));
+  const shellFirstLocked=ownShellGame?.phase==='playing';
+  useEffect(()=>{if(shellFirstLocked)setBarView('first');},[ownShellGame?.id,shellFirstLocked]);
+  const inspectShell=id=>{if(shellGames.find(game=>game.id===id)?.players.includes(me)){setBarView('first');setShellLookRequest(v=>v+1);}else setShellDialog(id);};
+  useEffect(()=>{if(shellDialog && !shellGames.some(game=>game.id===shellDialog))setShellDialog(null);},[shellDialog,activeFocus,server?.shellGames]);
   const neighbors = guests.filter(g => adjacent(seat, g.seat));
   const soloPaused = inside && visit?.soloPaused === true;
   const canPlayWaitingGame = inside && !server?.safetyPaused && guests.length === 0;
@@ -589,6 +599,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     setReactionMenu(false);
     reactionTrigger.current?.focus({preventScroll:true});
   }}>
+    {shellEnabled && activeFocus && <button type="button" className="bar-stage-button" aria-label="둘이 야바위 하기" onClick={()=>{setReactionMenu(false);if(ownShellGame?.phase==='revealed'){run('shell-game',{op:'dismiss',roundId:ownShellGame.id}).catch(fail);return;}setBarView('first');setShellLookRequest(v=>v+1);if(!ownShellGame)run('shell-game',{op:'start'}).catch(fail);}}><ShellCups small/></button>}
     <button ref={waitingGameTrigger} type="button" className="bar-stage-button bar-waiting-trigger"
       aria-label="혼자 기다리기 게임" aria-expanded={waitingGameOpen}
       aria-controls={waitingGameOpen ? 'bar-waiting-game' : undefined} aria-disabled={!canPlayWaitingGame}
@@ -718,6 +729,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       dismissDialog: () => {
         if (showTimeWarning) { declineTimeWarning(); return true; }
         if (reactionMenu) { setReactionMenu(false); return true; }
+        if (shellDialog) { setShellDialog(null); return true; }
         if (!sheet && waitingGameOpen) { closeWaitingGame(); return true; }
         const dialog = document.querySelector('dialog[open]');
         if (!dialog) return false;
@@ -1804,9 +1816,10 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const guestSeconds = person => tick(person.seconds, person.seat === 11 && !server?.seatNeutralClock);
 
   const selectBarView = useCallback(view => {
+    if(shellFirstLocked&&view!=='first')return;
     if (view !== 'first' && !activeFocus) setFacing(angle => Math.max(-90, Math.min(90, angle)));
     setBarView(view);
-  }, [activeFocus]);
+  }, [activeFocus,shellFirstLocked]);
 
   function handleBarSheetKeys(event) {
     if (event.key === 'Escape') { closeSheet(); return; }
@@ -2009,7 +2022,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
             <span id="bar-view-guide" role="status">시점을 바꿀 수 있어요</span>
           </div>
         </>}
-        {barView === 'flat' ? <div className="bar-space bar-flat"><div className={`bar-floor${seatFrozen ? ' is-frozen' : ''}`}><div className="bar-rug"/><div className="wood-bar"><i className="table-lamp lamp-one"/><i className="table-lamp lamp-two"/><i className="table-lamp lamp-three"/></div>
+        {barView === 'flat' ? <div className="bar-space bar-flat"><div className={`bar-floor${seatFrozen ? ' is-frozen' : ''}`}><div className="bar-rug"/><div className="wood-bar">{shellLampTargets(shellGames).map((point,i)=><i key={i} className="table-lamp" style={flatTableAnchor(point)}/>)}<div className="bar-shell-tables">{shellGames.map(game=>{const place=flatTableAnchor(shellTrayPosition(game.seats));return <div key={game.id} className="bar-shell-game-wrap" style={{'--table-x':place.left,'--table-y':place.top}}><ShellFlatTable game={game} serverNow={server?.clockSampleMs}><ShellTablePlay canPlay={barView==='first'} game={game} me={me} serverNow={server?.clockSampleMs} onAction={data=>run('shell-game',data)} onInspect={inspectShell}/></ShellFlatTable></div>;})}</div></div>
           {positions.map((_, i) => renderBarSeat(i, true))}
         </div>{reactionPicker}</div> : <BarScene key={visit?.id} view={barView} seat={seat} memberId={member?.id} gender={member?.gender} facing={facing}
           partners={partners} drinkId={ wallet.drinkId } seconds={seconds} elapsed={elapsed} seatNeutralClock={server?.seatNeutralClock}
@@ -2017,11 +2030,12 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
           renderSeatReaction={i => i === seat ? (firstPerson ? null : renderReaction(me)) : renderReaction(guests.find(guest => guest.seat === i)?.id)}
           onUnavailable={selectBarView}
           onOpenSeats={() => open('bar-seats')} onFacingChange={setFacing} moving={sceneMoving}
-          onMotionChange={setSceneMoving} seatPickerRef={seatPickerTrigger} onCue={playCue} micOff={!micSending} theme={barTheme} drinks={drinks}>
+          onMotionChange={setSceneMoving} seatPickerRef={seatPickerTrigger} onCue={playCue} micOff={!micSending} theme={barTheme} drinks={drinks} shellGames={shellGames} gameClock={server?.clockSampleMs} shellLookRequest={shellLookRequest} renderShellGame={game=><ShellTablePlay canPlay={barView==='first'} game={game} me={me} serverNow={server?.clockSampleMs} onAction={data=>run('shell-game',data)} onInspect={inspectShell}/>}>
           {reactionPicker}
           {firstPerson && reactions[me]?.expiresAt>now && <div className="bar-reaction-self">{renderReaction(me)}</div>}
         </BarScene>}
       </div>
+      {shellDialog && <ShellGameInfo onClose={()=>setShellDialog(null)}/>}
       {waitingGameOpen && <BarWaitingGame key={visit.id} canPlay={canPlayWaitingGame} safetyPaused={server?.safetyPaused}
         arrivingGuest={guests.find(guest => !reportedIds.has(guest.id))?.nickname} onClose={closeWaitingGame}/>}
       <div className="conversation-status" role={voiceRecovering ? 'status' : undefined}>{voiceRecovering?'음성 연결을 다시 확인하고 있어요':activeFocus?'1:1 대화 중 · 다른 사람에게는 들리지 않아요':localSpeaking?'지금 이야기하고 있어요':guestsTalking&&partners[guest?.id]?'두 손님이 1:1로 대화하고 있어요':guestsTalking?(audible?'가까운 자리에서 이야기하고 있어요':'저쪽 자리에서 이야기하고 있어요'):guests.length + 1 >= CAPACITY ? '원하는 자리로 변경을 요청할 수 있어요' : '빈자리를 누르면 옮길 수 있어요'}</div>
@@ -2056,7 +2070,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       {screen === 'bar' && voiceVersion && hasVoiceConsent && <p className="voice-safety-notice">{config?.fullVoiceReady ? '신고 보호 · 들리는 대화 음성 보관 중' : '신고 보호 · 최근 20초 기기 임시 보관 · 신고 시 선택 제출'}</p>}
       <BottomSheet open={!!sheet} onClose={closeSheet} ariaLabelledBy="sheet-title" className={`app-bottom-sheet${sheet === 'profile' ? ' profile-bottom-sheet' : ''}${screen === 'bar' && BAR_SHEETS.has(sheet) ? ' bar-bottom-sheet' : ''}`}>
       <div className={`sheet sheet-compact ${sheet === 'guest' ? 'sheet-guest' : ''} ${sheet === 'profile' ? 'sheet-profile' : ''} ${!SCREEN_PROFILE_PHOTO_ONLY && sheet === 'verify-profile' ? 'sheet-camera' : ''} ${sheet === 'region-request' ? 'sheet-region-request' : ''}`} onKeyDown={sheet === 'bar-view' || sheet === 'bar-seats' ? handleBarSheetKeys : undefined}><button className="close icon-button" aria-label="닫기" onClick={closeSheet}><X size={22}/></button>
-      {sheet === 'bar-view' && <><h2 id="sheet-title">바 시점</h2><BarViewOptions view={barView} onChange={view => {selectBarView(view); closeSheet();}}/></>}
+      {sheet === 'bar-view' && <><h2 id="sheet-title">바 시점</h2><BarViewOptions lockedFirst={shellFirstLocked} view={barView} onChange={view => {selectBarView(view); closeSheet();}}/></>}
       {sheet === 'bar-seats' && <><h2 id="sheet-title">자리 선택</h2><div className="bar-seat-options">
         {positions.map((_, index) => {
           const person = guests.find(guest => guest.seat === index);

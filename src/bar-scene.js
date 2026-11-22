@@ -1,5 +1,6 @@
 import { SEATS, audioGain, drinkLevel } from './social.js';
 import { DRINKS } from './model.js';
+import {shellPositions,SHELL_SHUFFLE_MS} from './shell-game.js';
 import { barMaterials, barThemes } from './bar-themes.js';
 
 const THIRD_EYE = [0, 10.4, 12.7];
@@ -449,10 +450,28 @@ for (const side of [-1,1]) {
 }
 counter(0, 1.92, 6.61, 1.24);
 for (let i = -7; i <= 7; i++) box(room, i * .42, .64, 2.50, .055, .84, .055, wood);
-const lamps = [[-2.78,-2.95],[2.78,-2.95],[0,1.92]];
-for (const [x,z] of lamps) {
-  box(room, x, 1.40, z, .07, .24, .07, brass);
-  rounded(room, x, 1.62, z, .45, .25, .43, amber);
+export const TABLE_LAMPS = [[-2.78,-2.95],[2.78,-2.95],[0,1.92]];
+export const LAMP_SLIDE_MS=650;
+export function lampSlideAt(motion,now){
+  const t=clamp((now-motion.startedAt)/LAMP_SLIDE_MS,0,1),ease=t*t*(3-2*t);
+  return motion.to.map((point,i)=>point.map((value,j)=>mix(motion.from[i][j],value,ease)));
+}
+export function shellLampTargets(games=[]){
+  const trays=games.map(game=>shellTrayPosition(game.seats));
+  const blocked=([x,z])=>trays.some(([tx,tz])=>tz===1.92?Math.abs(tx-x)<1.05&&Math.abs(tz-z)<.65:Math.abs(tx-x)<.65&&Math.abs(tz-z)<1.05);
+  return TABLE_LAMPS.map(([x,z])=>{
+    if(!blocked([x,z]))return [x,z];
+    const front=z===1.92;
+    for(const distance of [1.2,-1.2,1.9,-1.9,2.6,-2.6]){
+      const point=front?[x+distance,z]:[x,z+distance];
+      if(Math.abs(point[0])<=2.9&&point[1]>=-5.1&&point[1]<=1.92&&!blocked(point))return point;
+    }
+    return [x,z];
+  });
+}
+export function flatTableAnchor([x,z]){
+  if(z===1.92)return {left:`${50+x/5.56*100}%`,top:'calc(100% + 9px)'};
+  return {left:x<0?'-9px':'calc(100% + 9px)',top:`calc(${24+(z+2.95)/4.87*76}% + 6px)`};
 }
 
 const firstPersonWalls = [];
@@ -570,7 +589,46 @@ function clip(points) {
   });
 }
 
-export function paintBar(context, width, height, view, people, ownPose, pitch = FIRST_PERSON_PITCH, depthRenderer = null, theme = barThemes[0], ambientTime = 0) {
+export function shellTrayPosition(seats) {
+  const positions=seats.map(seat=>{
+    const [x,z]=barSeats[seat];
+    return z>1.5?[Math.max(-2.7,Math.min(2.7,x)),1.92]:[x<0?-2.78:2.78,Math.max(-5.1,Math.min(1.9,z))];
+  });
+  const center=[positions.reduce((sum,p)=>sum+p[0],0)/positions.length,positions.reduce((sum,p)=>sum+p[1],0)/positions.length];
+  return center;
+}
+
+export function shellCupPosition(seats,slot,arc=0){
+  const [x,z]=shellTrayPosition(seats);
+  return z===1.92?[x+(slot-1)*.42,z+arc*.5]:[x+arc*.5,z+(slot-1)*.42];
+}
+
+function shellCup(faces,x,z,front,reveal){
+  const tilt=reveal?(front?-.35:Math.sign(x)*.35):0;
+  const roll=reveal?(front?-.48:.48):0;
+  const baseY=reveal?1.69:1.34;
+  const baseX=x+(reveal?(front?.12:-Math.sign(x)*.22):0),baseZ=z+(reveal?(front?-.22:.12):0);
+  const point=(radius,y,i)=>{
+    const a=i*TAU/8,dx=Math.cos(a)*radius,dz=Math.sin(a)*radius;
+    if(front){
+      const rx=dx*Math.cos(roll)-y*Math.sin(roll),ry=dx*Math.sin(roll)+y*Math.cos(roll);
+      return [baseX+rx,baseY+ry*Math.cos(tilt)-dz*Math.sin(tilt),baseZ+ry*Math.sin(tilt)+dz*Math.cos(tilt)];
+    }
+    const ry=y*Math.cos(roll)-dz*Math.sin(roll),rz=y*Math.sin(roll)+dz*Math.cos(roll);
+    return [baseX+dx*Math.cos(tilt)-ry*Math.sin(tilt),baseY+dx*Math.sin(tilt)+ry*Math.cos(tilt),baseZ+rz];
+  };
+  const ring=(r,y)=>Array.from({length:8},(_,i)=>point(r,y,i));
+  const bottom=ring(.145,0),top=ring(.105,.32),inner=ring(.112,.015),ceiling=ring(.076,.285);
+  for(let i=0;i<8;i++){
+    const j=(i+1)%8;
+    faces.push({points:[bottom[i],top[i],top[j],bottom[j]],color:i<4?'#e1b77d':'#8f5d34'});
+    faces.push({points:[bottom[i],bottom[j],inner[j],inner[i]],color:'#b47a46'});
+    faces.push({points:[inner[i],inner[j],ceiling[j],ceiling[i]],color:'#49301f'});
+  }
+  faces.push({points:top,color:'#b47a46'},{points:ceiling.slice().reverse(),color:'#49301f'});
+}
+
+export function paintBar(context, width, height, view, people, ownPose, pitch = FIRST_PERSON_PITCH, depthRenderer = null, theme = barThemes[0], ambientTime = 0, shellScene = {}) {
   const first = view === 'first';
   const [x,z] = ownPose.position;
   const {camera, screen, focal, lens} = first
@@ -578,6 +636,11 @@ export function paintBar(context, width, height, view, people, ownPose, pitch = 
     : projection(width, height, THIRD_EYE, Math.PI, THIRD_PITCH, 1.39);
 
   const faces = [...room, ...themedBackbars[theme.id]];
+  const sceneLamps=shellScene.lamps||shellLampTargets(shellScene.games);
+  for(const [x,z] of sceneLamps){
+    box(faces,x,1.40,z,.07,.24,.07,brass);
+    rounded(faces,x,1.62,z,.45,.25,.43,amber);
+  }
   chairs.forEach((geometry, seat) => {
     const angle = people.find(person => person.seat === seat)?.chairAngle;
     if (angle) chair(faces, seat, angle);
@@ -613,6 +676,17 @@ export function paintBar(context, width, height, view, people, ownPose, pitch = 
     }
   }
 
+  for(const game of shellScene.games||[]) {
+    const [x,z]=shellTrayPosition(game.seats);
+    box(foreground,x,1.31,z,z===1.92?1.48:.55,.035,z===1.92?.55:1.48,['#684631','#503622','#37281e']);
+    const elapsed=shellScene.now-game.startedAt;
+    for(const {cup,x:slot,y:arc} of shellPositions(game.seed,game.phase==='revealed'?SHELL_SHUFFLE_MS:elapsed)) {
+      const reveal=(game.phase==='revealed'&&Math.round(slot)===game.answer)||(elapsed<900&&game.previewCup===cup);
+      const [cx,cz]=shellCupPosition(game.seats,slot,arc);
+      shellCup(foreground,cx,cz,z===1.92,reveal);
+      if(reveal)rounded(foreground,cx,1.415,cz,.15,.15,.15,['#ffb1b8','#e44761','#a62b4c']);
+    }
+  }
   for (const person of people) {
     if (!first || !person.mine) avatar(foreground, person.pose, avatarOutfit(person.id, person.gender), person);
   }
@@ -627,7 +701,7 @@ export function paintBar(context, width, height, view, people, ownPose, pitch = 
     drawFaces(geometry.flatMap(layer => visible(layer)));
   }
 
-  for (const [x,z] of first ? [] : lamps) {
+  for (const [x,z] of first ? [] : sceneLamps) {
     const point = camera([x,1.62,z]);
     if (point[2] < .55) continue;
     const [px,py,depth] = screen(point);
@@ -647,7 +721,7 @@ export function paintBar(context, width, height, view, people, ownPose, pitch = 
     drawFaces(visible(hand, point => point));
   }
 
-  return barSeats.map(([seatX,seatZ], seat) => {
+  const markers = barSeats.map(([seatX,seatZ], seat) => {
     const person = people.find(item => item.seat === seat);
     if (first && person?.mine) return null;
     const pose = person?.pose;
@@ -666,4 +740,12 @@ export function paintBar(context, width, height, view, people, ownPose, pitch = 
     }
     return {left, top, depth, facingAngle, portraitSize:first && pose ? AVATAR_BODY_WIDTH * focal / depth : null};
   });
+  markers.shells=(shellScene.games||[]).map(game=>{
+    const [x,z]=shellTrayPosition(game.seats),point=camera([x,1.55,z]);
+    if(point[2]<.55)return null;
+    const [left,top]=screen(point);
+    const cups=[0,1,2].map(slot=>{const [cx,cz]=shellCupPosition(game.seats,slot);const [left,top]=screen(camera([cx,1.65,cz]));return {left,top};});
+    return left>15&&left<width-15&&top>15&&top<height-15?{left,top,cups}:null;
+  });
+  return markers;
 }

@@ -13,6 +13,20 @@ const makeGuest = (seat, index = 0) => ({
 });
 const quickGuest = makeGuest(1);
 const scenarios = [
+  ['야바위 · 두 사람과 관전', [
+    ['bar-pair-request','1:1 수락 전·후','수락하면 게임 아이콘 등장'],
+    ['bar-pair-shell','함께 섞고 선택하기','내 화면·상대·관전자 동시 연결'],
+    ['bar-pair-disagree','서로 다른 컵 선택'],
+    ['bar-pair-ready','같은 컵 · 한 명이 확정','상대의 추가 확정 없이 결과 공개'],
+    ['bar-pair-hit','정답 결과'],
+    ['bar-pair-miss','오답 결과'],
+    ['bar-pair-watch','주변 손님의 관전'],
+    ['bar-pair-flat','2D에서 관전','관전자 화면에서 선택 · 참여자는 1인칭'],
+    ['bar-pair-left-lamp','왼쪽 등 자리 야바위','등은 옆으로 · 컵을 누르면 관전'],
+    ['bar-pair-right-lamp','오른쪽 등 자리 야바위'],
+    ['bar-pair-ending','대화 종료·자리 이동','전체 대화로 돌아가거나 빈자리로 이동'],
+    ['bar-pair-expiring','종료 후 자동 정리','1분 대기의 마지막 5초 상태'],
+  ]],
   ['홈 · 계정과 결제', [
     ['home-sub-active','구독 중 탈퇴','설정 → 회원탈퇴 · 해지 안내'],
     ['home-sub-canceled','해지 후 남은 기간에 탈퇴','설정 → 회원탈퇴 · 탈퇴 가능'],
@@ -250,7 +264,16 @@ function tick(now) {
   if (state.visit?.away && state.visit.seconds===0) state.visit=null;
 }
 
+export async function pairLabRequest(body,method='POST') {
+  const role=new URLSearchParams(location.search).get('qaRole')||'a';
+  const response=await fetch('/__pair-qa?role='+encodeURIComponent(role),{method,headers:{'Content-Type':'application/json'},body:method==='POST'?JSON.stringify(body):undefined});
+  const value=await response.json();
+  if(!response.ok)throw Object.assign(new Error(value.error),{status:response.status});
+  return value;
+}
+
 export function qaRequest(body,method) {
+  if(scenario?.startsWith('bar-pair-'))return pairLabRequest(body,method);
   if(method==='GET')return {apiReady:true,iceServers:[]};
   const {action,data={}}=body;
   if(action==='login')setScenario(scenario);
