@@ -13,3 +13,5 @@ dist-toss/
 .DS_Store
 .local-pg/
 ai-history/
+
+.local-pg-coupons/

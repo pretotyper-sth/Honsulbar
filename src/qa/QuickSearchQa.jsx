@@ -95,7 +95,8 @@ export default function QuickSearchQa({App}) {
   const [revision,setRevision]=useState(0);
   const [active,setActive]=useState(initialScenario);
   const [open,setOpen]=useState(false);
-  const view=active==='bar-first'||active==='bar-swap-first'?'first':active==='bar-flat'||active==='bar-pair-flat'?'flat':undefined;
+  const requestedView=new URLSearchParams(location.search).get('qaView');
+  const view=['first','third','flat'].includes(requestedView)?requestedView:active==='bar-first'||active==='bar-swap-first'?'first':active==='bar-flat'||active==='bar-pair-flat'?'flat':undefined;
   const retry=active.startsWith('home-camera-retry-')?active.split('-').at(-1):undefined;
   const start=active==='bar-camera'||retry?'profile':active==='home-inquiry'?'inquiry'
     :active.startsWith('bar-swap-') && !['bar-swap-out','bar-swap-no'].includes(active)?'incoming':undefined;

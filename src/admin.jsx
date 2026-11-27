@@ -1,3 +1,5 @@
+import {AdminAnalytics} from './AdminAnalytics';
+import {AdminCoupons} from './AdminCoupons';
 import React, { useEffect, useState } from 'react';
 import { API_BASE, getConfig } from './api';
 import {adminSessionExpiresAt} from './admin-session';
@@ -78,6 +80,9 @@ function contextLine(ctx) {
 }
 
 export function AdminPage() {
+  const [localAdmin,setLocalAdmin]=useState(false);
+  useEffect(()=>{getConfig().then(c=>setLocalAdmin(c.localAdminReady===true)).catch(()=>{});},[]);
+  async function localLogin(){setLoggingIn(true);try{const response=await fetch(`${API_BASE}/api/service`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'dev-admin-login'})});const data=await response.json();if(!response.ok)throw new Error(data.error);sessionStorage.setItem(TOKEN_KEY,data.token);setToken(data.token);}catch(e){setMessage(e.message);}finally{setLoggingIn(false);}}
   const [token, setToken] = useState(readToken);
   const [email, setEmail] = useState('pretotyper.sth@gmail.com');
   const [password, setPassword] = useState('');
@@ -223,6 +228,7 @@ export function AdminPage() {
   </main>;
   if (!token) return <main style={styles.page}>
     <h1>혼술바 운영 관리</h1>
+    {localAdmin&&<p><button style={styles.button} disabled={loggingIn} onClick={localLogin}>로컬 테스트 어드민 열기</button></p>}
     <p style={styles.meta}>{loginMode==='password'?'로그인 후 30분 동안 유지돼요.':'운영자 이메일로 로그인 링크를 받아요.'}</p>
     <form onSubmit={passwordLogin}>
       <label>이메일<input aria-label="관리자 이메일" style={{...styles.input,margin:'6px 0 14px'}} value={email} onChange={e=>setEmail(e.target.value)} type="email" autoComplete="username" required /></label>
@@ -239,9 +245,12 @@ export function AdminPage() {
 
   return <main style={styles.page}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-      <h1>문의·신고</h1>
+      <h1>혼술바 운영 관리</h1>
       <div style={{display:'flex',gap:8,alignItems:'center'}}><button style={styles.weak} onClick={()=>{setPassword('');setPasswordAgain('');setMessage('');setRecovery(true);try{sessionStorage.setItem(RECOVERY_KEY,'1');}catch{}}}>비밀번호 변경</button><button style={styles.weak} onClick={logout}>로그아웃</button></div>
     </div>
+    <nav aria-label="운영 메뉴" style={{display:'flex',gap:16,flexWrap:'wrap',marginBottom:20,fontSize:13}}><a href="#coupons-title">쿠폰 발급·관리</a><a href="#ubl-title">구독 대시보드</a><a href="#bar-operations-heading">운영 설정</a></nav>
+    <AdminAnalytics token={token} request={adminCall} styles={styles}/>
+    <AdminCoupons token={token} request={adminCall} styles={styles}/>
     <AdminBarOperations token={token} request={adminCall} styles={styles}/>
     {data?.stats && <section style={{ ...styles.card, background: stats.overdue ? '#fff5f5' : '#f9fafb' }}>
       <p style={{ margin: 0, fontWeight: 700 }}>미처리 신고 {stats.openReports ?? 0} · 미처리 문의 {stats.openInquiries ?? 0} · <span style={{ color: stats.overdue ? '#de3412' : undefined }}>24시간 초과 {stats.overdue ?? 0}</span> · 제한 중 {stats.banned ?? 0}</p>

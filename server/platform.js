@@ -106,9 +106,20 @@ export async function authenticate(req) {
  if(!sessions?.length) throw new AppError('다시 로그인해 주세요.',401);
  return sessions[0].member_id;
 }
+const localAdminSessions=new Map();
+export const localAdminReady=()=>useLocalDb()&&process.env.HB_DEV_LOGIN==='1'&&process.env.HB_LOCAL_ADMIN==='1';
+export function createLocalAdminSession(){
+ if(!localAdminReady())throw new AppError('지원하지 않는 요청이에요.',404);
+ const iat=Math.floor(Date.now()/1000),exp=iat+1800;
+ for(const [token,until] of localAdminSessions)if(until<=Date.now())localAdminSessions.delete(token);
+ const token='local.'+Buffer.from(JSON.stringify({iat,exp})).toString('base64url')+'.'+newToken();
+ localAdminSessions.set(token,exp*1000);return token;
+}
 export async function admin(req) {
  const token=(req.headers.authorization||'').replace(/^Bearer /,'');
  if(!token||adminSessionExpiresAt(token)<=Date.now()) throw new AppError('로그인한 지 30분이 지났어요. 다시 로그인해 주세요.',401);
+ if(localAdminReady()&&localAdminSessions.get(token)>Date.now())return 'local-admin@example.test';
+ if(token.startsWith('local.'))throw new AppError('로컬 서버가 다시 시작됐어요. 다시 로그인해 주세요.',401);
  const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
  const r=await fetch(`${sbUrl()}/auth/v1/user`,{headers:{apikey:key,Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(10000)});
  const user=await r.json();

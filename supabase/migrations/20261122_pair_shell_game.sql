@@ -17,9 +17,9 @@ begin
  delete from hb_pair_shell_games where round->'players' ? old.member_id::text;
  return old;
 end $$;
-create trigger hb_shell_focus_end after delete or update on public.hb_focus for each row execute function public.hb_cancel_pair_shell();
-create trigger hb_shell_visit_end after delete on public.hb_visits for each row execute function public.hb_cancel_pair_shell();
-create trigger hb_shell_visit_move after update of seat,room_id,away on public.hb_visits for each row
+create or replace trigger hb_shell_focus_end after delete or update on public.hb_focus for each row execute function public.hb_cancel_pair_shell();
+create or replace trigger hb_shell_visit_end after delete on public.hb_visits for each row execute function public.hb_cancel_pair_shell();
+create or replace trigger hb_shell_visit_move after update of seat,room_id,away on public.hb_visits for each row
  when (old.seat is distinct from new.seat or old.room_id is distinct from new.room_id or old.away is distinct from new.away)
  execute function public.hb_cancel_pair_shell();
 
@@ -39,6 +39,6 @@ begin
  end if;
  return new;
 end $$;
-create trigger hb_shell_validate before insert or update on public.hb_pair_shell_games for each row execute function public.hb_validate_pair_shell();
+create or replace trigger hb_shell_validate before insert or update on public.hb_pair_shell_games for each row execute function public.hb_validate_pair_shell();
 revoke all on function public.hb_cancel_pair_shell(), public.hb_validate_pair_shell() from public;
 create index if not exists hb_pair_shell_expiry on public.hb_pair_shell_games(expires_at);

@@ -1,0 +1,24 @@
+.welcome-landing{padding-top:4px}
+.welcome-intro{text-align:center;padding:4px 0 20px}
+.sheet-welcome .welcome-intro h2{font-size:25px;line-height:1.35;letter-spacing:-.7px;margin:0 0 10px;color:#191f28}
+.welcome-intro p{font-size:14px;line-height:1.6;color:#6b7684;margin:0;word-break:keep-all}
+.welcome-screenshot{margin:0;border-radius:18px;background:#30291f;overflow:hidden;color:#eddfca;border:1px solid #6b594448}
+.welcome-scene-heading{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 8px;font-size:11px;color:#b6a891}
+.welcome-scene-heading>span:first-child{color:#f4e4c8;font-size:13px;font-weight:650}
+.welcome-scene-heading i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#9cb887;margin-right:5px}
+.welcome-scene{height:300px;position:relative;pointer-events:none;overflow:hidden}
+.welcome-scene .bar-space,.welcome-scene .bar-scene{height:100%;min-height:0;width:100%;border:0;border-radius:0}
+.welcome-scene-seat{position:absolute;left:var(--spot-x);top:var(--spot-y);width:1px;height:1px;pointer-events:none}
+.welcome-portrait{position:absolute;left:0;top:0;transform:translate(-50%,-50%);height:var(--portrait-size,32px);width:var(--portrait-size,32px);border:2px solid #dfb887;border-radius:50%;overflow:hidden;box-shadow:0 2px 8px #0004;background:#7b6b5d}
+.welcome-portrait img{width:100%;height:100%;object-fit:cover;filter:blur(1.2px);transform:scale(1.1)}
+.welcome-portrait.is-talking{border-color:#b9d29c;box-shadow:0 0 0 3px #c3df9e30}
+.welcome-scene-drink{position:absolute;left:15px;top:-1px;transform:scale(.47);transform-origin:top left}
+.welcome-wave{position:absolute;left:3px;top:-34px;font-size:14px;letter-spacing:2px;color:#c0d59d;background:#31392bdc;border-radius:6px;padding:0 5px}
+.welcome-screenshot figcaption{font-size:9px;line-height:1.6;color:#ad9e89;text-align:center;padding:10px 12px 12px}
+.welcome-features{display:grid;gap:14px;padding:24px 4px}
+.welcome-features p{display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.6;color:#4e5968;margin:0;word-break:keep-all}
+.welcome-features svg{flex-shrink:0;color:#8b7358}
+.sheet.sheet-compact.sheet-welcome{padding-bottom:0}
+.welcome-cta{position:sticky;bottom:0;z-index:3;margin:0 -24px;padding:10px 24px max(20px,env(safe-area-inset-bottom));background:var(--lobby-background);border-top:1px solid #e5e8eb80}
+.welcome-cta p{font-size:11px;color:#8b95a1;text-align:center;line-height:1.6;margin:0 0 10px;word-break:keep-all}
+.welcome-bottom-sheet .ui-sheet-handle{margin-bottom:0}

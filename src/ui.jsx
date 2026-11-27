@@ -1,4 +1,14 @@
 import React from 'react';
+import {createPortal} from 'react-dom';
+import {X} from 'lucide-react';
+
+const SheetHeaderContext = React.createContext(null);
+
+export function SheetTitle({children}) {
+  const header = React.useContext(SheetHeaderContext);
+  const title = <h2 id="sheet-title">{children}</h2>;
+  return header ? createPortal(title, header) : title;
+}
 
 const buttonSizes = { small: 'ui-button-small', large: 'ui-button-large', xlarge: 'ui-button-xlarge' };
 
@@ -12,6 +22,7 @@ export function Badge({ children, color = 'blue', className = '', ...props }) {
 }
 
 export function BottomSheet({ open, onClose, children, className = '', ariaLabelledBy }) {
+  const [header, setHeader] = React.useState(null);
   React.useEffect(() => {
     if (!open) return undefined;
     document.documentElement.classList.add('sheet-open');
@@ -30,7 +41,11 @@ export function BottomSheet({ open, onClose, children, className = '', ariaLabel
   return <div className="ui-sheet-backdrop" role="presentation" onClick={onClose}>
     <section className={['ui-bottom-sheet', className].filter(Boolean).join(' ')} role="dialog" aria-modal="true" aria-labelledby={ariaLabelledBy} onClick={event => event.stopPropagation()}>
       <div className="ui-sheet-handle" aria-hidden="true" />
-      {children}
+      <header className="ui-sheet-header">
+        <div className="ui-sheet-title" ref={setHeader}/>
+        <button type="button" className="icon-button" aria-label="닫기" onClick={onClose}><X size={22}/></button>
+      </header>
+      <SheetHeaderContext.Provider value={header}>{children}</SheetHeaderContext.Provider>
     </section>
   </div>;
 }

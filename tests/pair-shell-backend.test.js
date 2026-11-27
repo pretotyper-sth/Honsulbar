@@ -18,6 +18,7 @@ test('database cancels games on conversation end, moving and departure, and reje
    insert into hb_visits(member_id,room_id,seat) values('${a}','${room}',4),('${b}','${room}',5);
    insert into hb_focus values('${a}','${b}'),('${b}','${a}');`);
   await db.exec(readFileSync(new URL('../supabase/migrations/20261122_pair_shell_game.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261122_pair_shell_game.sql',import.meta.url),'utf8'));
   const round=newShellRound({id:'r',players:[a,b],seats:[4,5],seed:42,ball:1});
   const insert=()=>db.query('insert into hb_pair_shell_games(pair_key,room_id,round,expires_at) values($1,$2,$3,$4)',['pair',room,round,new Date(round.expiresAt)]);
   const count=async()=>Number((await db.query('select count(*) as n from hb_pair_shell_games')).rows[0].n);

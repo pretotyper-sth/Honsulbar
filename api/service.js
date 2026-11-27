@@ -1,3 +1,5 @@
+import {ingestUbl,serverUbl} from '../server/ubl.js';
+import {UBL_EVENTS} from '../src/ubl-events.js';
 import {pairShellEnabled,changePairShell,addPairShellGames} from '../server/pair-shell-game.js';
 import { BAR_OPERATIONS_DEFAULTS, validateBarOperations } from '../src/bar-operations.js';
 import {fullVoiceReady,FULL_VOICE_VERSION,encryptRecording,decryptRecording} from '../server/full-voice.js';
@@ -16,7 +18,7 @@ import {verifySocialIdentity,socialAuthMember} from '../server/social-auth.js';
 import {androidAdsConfiguration,startAndroidAd,finishAndroidAd} from '../server/android-ads.js';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {checkProfilePhoto,verifyPhoto,warmPhotoVerifier} from '../server/photo-verification.js';
-import {AppError,authenticate,admin,database,rpc,toss,decryptField,isAdult,newToken,hash,dispatchOutbox,sbUrl,signPhoto,photoMatches,skuPoints,findProduct,rewardedAdGroupId,subscriptionSku,isSubscriptionSku,parseTossTime,pushAvailableTemplate,pushReplyTemplate,isProduction,identityKey} from '../server/platform.js';
+import {localAdminReady,createLocalAdminSession,AppError,authenticate,admin,database,rpc,toss,decryptField,isAdult,newToken,hash,dispatchOutbox,sbUrl,signPhoto,photoMatches,skuPoints,findProduct,rewardedAdGroupId,subscriptionSku,isSubscriptionSku,parseTossTime,pushAvailableTemplate,pushReplyTemplate,isProduction,identityKey} from '../server/platform.js';
 const snapshot = async args => addPairShellGames(await safetySnapshot(args, {database,rpc}),{database});
 async function readBarOperations() {
  const [row]=await database('hb_bar_operations?id=eq.1&select=settings,revision');
@@ -44,8 +46,9 @@ async function sendPhoto(req,res){
  res.setHeader('Content-Type',match[1]);res.setHeader('Cache-Control','private, no-store');res.setHeader('Referrer-Policy','no-referrer');
  return res.status(200).send(Buffer.from(match[2],'base64'));
 }
-async function startSession(res,memberId,platform='toss'){
+async function startSession(res,memberId,platform='toss',analytics){
  const session=newToken();await database('hb_sessions',{method:'POST',body:{token_hash:hash(session),member_id:memberId,platform}});
+ await serverUbl(analytics,'authenticated',memberId);
  return res.json({token:session,state:withPhotos(await snapshot({p_member:memberId}),memberId)});
 }
 export default async function handler(req,res) {
@@ -65,7 +68,9 @@ export default async function handler(req,res) {
   let body=req.body||{};if(typeof body==='string')body=JSON.parse(body);
   if(JSON.stringify(body).length>1500000)throw new AppError('요청이 너무 커요.',413);
   const action=req.method==='GET'?'config':body.action;
-  if(action==='config')return res.json({shellGamesReady:pairShellEnabled(),tossSfuReady:!fullVoiceReady()&&!voiceEvidenceReady()&&tossSfuReady(),tossSfuPilot:!fullVoiceReady()&&!voiceEvidenceReady()?tossSfuPilot():null,tossVoiceRelayReady:tossVoiceRelayReady(),playReviewReady:playReviewReady(),accountTransferReady:process.env.HB_ACCOUNT_TRANSFER_ENABLED==='1',ageTestReady:ageTestReady(),androidPushReady:androidPushReady(),androidAuthReady:process.env.HB_ANDROID_AUTH_ENABLED==='1',voiceEvidenceReady:voiceEvidenceReady()&&!fullVoiceReady(),signupConsentReady:true,fullVoiceReady:fullVoiceReady(),voiceConsentVersion:VOICE_CONSENT_VERSION,apiReady:!!(sbUrl()&&process.env.SUPABASE_SERVICE_ROLE_KEY),loginReady:!!(process.env.TOSS_CLIENT_CERT_BASE64&&process.env.TOSS_CLIENT_KEY_BASE64&&process.env.TOSS_DECRYPTION_KEY&&process.env.TOSS_AAD),devLogin:!isProduction()&&process.env.HB_DEV_LOGIN==='1',supabaseUrl:sbUrl(),supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_ANON_KEY||'',adGroupId:rewardedAdGroupId(),products:skuPoints(),subscriptionSku:subscriptionSku(),pushAvailableTemplate:pushAvailableTemplate(),pushReplyTemplate:pushReplyTemplate(),iceServers:process.env.WEBRTC_ICE_SERVERS?JSON.parse(process.env.WEBRTC_ICE_SERVERS):[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]});
+  if(action==='dev-admin-login')return res.json({token:createLocalAdminSession()});
+  if(action==='ubl'){const member=req.headers.authorization?await authenticate(req):null;return res.json({accepted:await ingestUbl(body.analytics,body.events,member)});}
+  if(action==='config')return res.json({localAdminReady:localAdminReady(),shellGamesReady:pairShellEnabled(),tossSfuReady:!fullVoiceReady()&&!voiceEvidenceReady()&&tossSfuReady(),tossSfuPilot:!fullVoiceReady()&&!voiceEvidenceReady()?tossSfuPilot():null,tossVoiceRelayReady:tossVoiceRelayReady(),playReviewReady:playReviewReady(),accountTransferReady:process.env.HB_ACCOUNT_TRANSFER_ENABLED==='1',ageTestReady:ageTestReady(),androidPushReady:androidPushReady(),androidAuthReady:process.env.HB_ANDROID_AUTH_ENABLED==='1',voiceEvidenceReady:voiceEvidenceReady()&&!fullVoiceReady(),signupConsentReady:true,fullVoiceReady:fullVoiceReady(),voiceConsentVersion:VOICE_CONSENT_VERSION,apiReady:!!(sbUrl()&&process.env.SUPABASE_SERVICE_ROLE_KEY),loginReady:!!(process.env.TOSS_CLIENT_CERT_BASE64&&process.env.TOSS_CLIENT_KEY_BASE64&&process.env.TOSS_DECRYPTION_KEY&&process.env.TOSS_AAD),devLogin:!isProduction()&&process.env.HB_DEV_LOGIN==='1',supabaseUrl:sbUrl(),supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_ANON_KEY||'',adGroupId:rewardedAdGroupId(),products:skuPoints(),subscriptionSku:subscriptionSku(),pushAvailableTemplate:pushAvailableTemplate(),pushReplyTemplate:pushReplyTemplate(),iceServers:process.env.WEBRTC_ICE_SERVERS?JSON.parse(process.env.WEBRTC_ICE_SERVERS):[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]});
   if(action==='login'){
    const code=typeof body.authorizationCode==='string'?body.authorizationCode.trim():'';
    const referrer=String(body.referrer||'').trim().toUpperCase();
@@ -89,11 +94,11 @@ export default async function handler(req,res) {
    const [member]=await database(`hb_members?id=eq.${memberId}&select=banned_until`);
    if(member?.banned_until&&new Date(member.banned_until)>new Date())throw new AppError('이용이 제한된 계정이에요.',403);
    await database('toss_login_links?on_conflict=user_key',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:{user_key:String(info.userKey),is_connected:true,disconnected_at:null}}).catch(()=>{});
-   return await startSession(res,memberId);
+   return await startSession(res,memberId,'toss',body.analytics);
   }
   if(action==='play-review-login'){
    if(process.env.HB_ANDROID_AUTH_ENABLED!=='1')throw new AppError('Review access is unavailable.',503);
-   return await startSession(res,await playReviewMember(body.accessToken),'android');
+   return await startSession(res,await playReviewMember(body.accessToken),'android',body.analytics);
   }
   if(action==='social-login'){
    if(process.env.HB_ANDROID_AUTH_ENABLED!=='1')throw new AppError('로그인 설정을 준비 중이에요.',503);
@@ -104,7 +109,7 @@ export default async function handler(req,res) {
     if(typeof body.accountTransferCode!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(body.accountTransferCode))throw new AppError('연결 코드를 확인해 주세요.',400);
     memberId=await socialAuthMember(identity,'claim',null,hash(body.accountTransferCode));
    }else memberId=await socialAuthMember(identity,'login');
-   return await startSession(res,memberId,'android');
+   return await startSession(res,memberId,'android',body.analytics);
   }
   if(action==='dev-login'){
    const preview=typeof body.preview==='string'?body.preview:'';
@@ -112,10 +117,25 @@ export default async function handler(req,res) {
    const localOk=!isProduction()&&process.env.HB_DEV_LOGIN==='1';
    if(!localOk&&!previewOk)throw new AppError('지원하지 않는 요청이에요.',404);
    if(!/^9\d{1,8}$/.test(String(body.key||'')))throw new AppError('테스트 계정을 확인해 주세요.');
-   return await startSession(res,await rpc('hb_login',{p_key:String(body.key)}));
+   return await startSession(res,await rpc('hb_login',{p_key:String(body.key)}),'toss',body.analytics);
   }
   if(action?.startsWith('admin-')){
    const email=await admin(req);
+   if(action==='admin-coupons'){
+    const {op='list',code,name,maxUses,expiresAt,benefitDays=7,page=0}=body;
+    if(!['list','create','disable','claims'].includes(op))throw new AppError('요청을 확인해 주세요.');
+    if(op!=='list'&&(typeof code!=='string'||!/^[A-Z0-9-]{4,32}$/.test(code)))throw new AppError('코드는 영문 대문자·숫자·하이픈 4~32자로 입력해 주세요.');
+    if(op==='claims'){
+     if(!Number.isInteger(page)||page<0||page>100000)throw new AppError('페이지를 확인해 주세요.');
+     return res.json(await rpc('hb_admin_coupon_claims',{p_code:code,p_page:page}));
+    }
+    if(op==='create'&&(!Number.isInteger(benefitDays)||benefitDays<1||benefitDays>365||typeof name!=='string'||!name.trim()||name.trim().length>60||!Number.isInteger(maxUses)||maxUses<1||maxUses>100000||!Number.isFinite(Date.parse(expiresAt))||Date.parse(expiresAt)<=Date.now()))throw new AppError('쿠폰명, 이용 기간, 한도와 등록 기한을 확인해 주세요.');
+    return res.json({coupons:await rpc('hb_admin_coupons',{p_op:op,p_data:{code,name:name?.trim(),maxUses,expiresAt,benefitDays},p_email:email})});
+   }
+   if(action==='admin-analytics'){
+    if(typeof body.from!=='string'||typeof body.to!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.from)||!/^\d{4}-\d{2}-\d{2}$/.test(body.to)||typeof body.test!=='boolean'||(body.event&&(typeof body.event!=='string'||!Object.hasOwn(UBL_EVENTS,body.event))))throw new AppError('조회 조건을 확인해 주세요.');
+    return res.json({result:await rpc('hb_ubl_dashboard',{p_from:body.from,p_to:body.to,p_test:body.test,p_event:body.event||''})});
+   }
    if(action==='admin-session')return res.json({email});
    if(action==='admin-bar-operations')return res.json(await readBarOperations());
    if(action==='admin-save-bar-operations'){
@@ -228,6 +248,15 @@ export default async function handler(req,res) {
    throw new AppError('지원하지 않는 관리자 요청이에요.');
   }
   const member=await authenticate(req);
+  if(action==='coupon-history')return res.json({result:await rpc('hb_coupon_history',{p_member:member})});
+  if(action==='coupon-claim'){
+   const code=typeof body.data?.code==='string'?body.data.code.trim().toUpperCase():'';
+   if(!/^[A-Z0-9-]{4,32}$/.test(code))throw new AppError('쿠폰 코드를 확인해 주세요.');
+   if(!await rpc('hb_allow_coupon_attempt',{p_member:member}))throw new AppError('쿠폰 입력 횟수를 초과했어요. 1분 후 다시 시도해 주세요.',429);
+   const expiresAt=await rpc('hb_claim_coupon',{p_member:member,p_code:code});
+   await serverUbl(body.analytics,'coupon_success',member);
+   return res.json({result:{expiresAt},state:withPhotos(await snapshot({p_member:member}),member)});
+  }
   if(action==='voice-sfu'){
    if(!tossSfuReady()||fullVoiceReady()||voiceEvidenceReady())throw new AppError('음성 연결을 준비 중이에요.',503);
    const [session]=await database(`hb_sessions?token_hash=eq.${hash(req.headers.authorization.slice(7))}&select=platform`);
@@ -450,6 +479,8 @@ export default async function handler(req,res) {
       return callExistingAction();
      })
    : await callExistingAction();
+  if(action==='enter')await serverUbl(body.analytics,'enter_success',member);
+  if(action==='state')await serverUbl(body.analytics,'authenticated',member);
   if(action==='heartbeat'&&typeof (body.data||{}).mic==='boolean')await rpc('hb_set_mic',{p_member:member,p_mic:!!body.data.mic}).catch(()=>{});
   if(action==='leave')await rpc('hb_quick_search',{p_member:member,p_command:'cancel',p_region:'서울'}).catch(()=>{});
   if(action==='ticket')await dispatchOutbox().catch(()=>{});

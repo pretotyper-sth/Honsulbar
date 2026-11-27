@@ -52,13 +52,15 @@ const MIGRATIONS = [
   '20261117_zzz_bar_operations.sql',
   '20261118_operating_drink_minutes.sql',
   '20261122_pair_shell_game.sql',
+  '20261126_coupons.sql',
+  '20261127_ubl.sql',
 ];
 const TABLES = new Set([
   'hb_safety_ops', 'hb_voice_evidence', 'hb_voice_consents', 'hb_push_devices', 'hb_android_ad_claims', 'hb_account_transfers', 'hb_auth_cleanup',
   'hb_members', 'hb_sessions', 'hb_tickets', 'hb_outbox', 'hb_visits', 'hb_rooms',
   'hb_ledger', 'hb_notifications', 'hb_waitlist', 'hb_requests', 'hb_focus',
   'toss_login_links', 'hb_orders', 'hb_ad_claims', 'hb_events',
-  'hb_pair_shell_games', 'hb_bar_operations', 'hb_photo_checks', 'hb_photo_challenges', 'hb_restrictions', 'hb_photo_access',
+  'hb_coupons', 'hb_coupon_attempts', 'hb_pair_shell_games', 'hb_bar_operations', 'hb_photo_checks', 'hb_photo_challenges', 'hb_restrictions', 'hb_photo_access',
 ]);
 const GUESTS = [
   { key: '91880001', nick: '느긋한 토끼', gender: 'male', drink: 'highball', file: '1.jpg' },
@@ -122,6 +124,7 @@ async function start() {
     try { await db.exec(`create role ${role}`); } catch {}
   }
   for (const name of MIGRATIONS) await db.exec(sqlFile(name));
+  await db.exec('update hb_ubl_config set is_test=true where id=1');
   if (process.env.HB_LOCAL_SAFETY_CHECKS !== '1') {
     await db.exec(`create or replace function public.hb_safety_paused() returns boolean language sql stable security definer set search_path=public as $$ select false $$;`);
     await db.query('select hb_sync_safety_time()');

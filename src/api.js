@@ -1,3 +1,4 @@
+import {ublContext,setUblSender,resetUblSession} from './ubl';
 import { appLogin, requestNotificationAgreement } from '@apps-in-toss/web-framework';
 
 const TOKEN_KEY = 'honsulbar:session:v1';
@@ -47,11 +48,12 @@ export function requestPushAgreement(templateCode, { onEvent, onError } = {}) {
 }
 
 let token = null;
-try { token = localStorage.getItem(TOKEN_KEY); } catch {}
+try { if(!(import.meta.env.DEV&&new URLSearchParams(location.search).get('guest')==='1'))token = localStorage.getItem(TOKEN_KEY); } catch {}
 
 export class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
 export const hasSession = () => import.meta.env.VITE_QUICK_SEARCH_QA === '1' || !!token;
 function setToken(value) {
+  if(token&&!value)resetUblSession();
   token = value;
   try { value ? localStorage.setItem(TOKEN_KEY, value) : localStorage.removeItem(TOKEN_KEY); } catch {}
 }
@@ -73,6 +75,7 @@ async function request(body, method = 'POST', {signal} = {}) {
   try {
     const response = await fetch(`${API_BASE}/api/service`, {
       method,
+      keepalive:body?.action==='ubl',
       signal:controller?.signal || signal,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: method === 'POST' ? JSON.stringify(body) : undefined,
@@ -92,13 +95,14 @@ async function request(body, method = 'POST', {signal} = {}) {
 }
 
 export const getConfig = () => serviceRequest(null, 'GET');
+setUblSender(events=>request({action:'ubl',analytics:ublContext(),events}));
 export async function getBarOperations(signal) {
   const response = await fetch(`${API_BASE}/api/service?barOperations=1`, {signal});
   if (!response.ok) throw new ApiError('운영 설정을 불러오지 못했어요.',response.status);
   return (await response.json()).settings;
 }
 
-export const call = (action, data, extra = {}, options = {}) => serviceRequest({ action, data, ...extra }, 'POST', options);
+export const call = (action, data, extra = {}, options = {}) => serviceRequest({ action, data, ...extra, analytics:ublContext() }, 'POST', options);
 
 export async function login(config, accountTransferCode) {
   if (import.meta.env.VITE_QUICK_SEARCH_QA === '1') return (await call('login')).state;
@@ -115,12 +119,12 @@ export async function login(config, accountTransferCode) {
       throw new ApiError('로그인을 완료하지 못했어요. 다시 시도해 주세요.', 400);
     }
     if (!authorizationCode) throw new ApiError('로그인 정보를 받아오지 못했어요. 다시 시도해 주세요.', 400);
-    result = await request({ action: 'login', authorizationCode, referrer: referrer || 'DEFAULT',...(accountTransferCode?{accountTransferCode}:{}) });
+    result = await request({ action: 'login', analytics:ublContext(), authorizationCode, referrer: referrer || 'DEFAULT',...(accountTransferCode?{accountTransferCode}:{}) });
   } else if (config?.devLogin || webPreviewToken()) {
     let key = null;
     try { key = localStorage.getItem(DEV_KEY); } catch {}
     if (!key) { key = `9${Math.floor(Math.random() * 1e8)}`; try { localStorage.setItem(DEV_KEY, key); } catch {} }
-    result = await request({ action: 'dev-login', key, preview: webPreviewToken() || undefined });
+    result = await request({ action: 'dev-login', analytics:ublContext(), key, preview: webPreviewToken() || undefined });
   } else throw new ApiError('토스 앱에서 혼술바를 열어 주세요.', 400);
   setToken(result.token);
   return result.state;

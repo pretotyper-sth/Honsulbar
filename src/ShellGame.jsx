@@ -1,10 +1,10 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {X} from 'lucide-react';
+import {X,HeartHandshake} from 'lucide-react';
 import {SHELL_SHUFFLE_MS,shellPositions} from './shell-game';
 import './shell-game.css';
 
 export function ShellCups({small=false}) {
-  return <svg width={small?15:28} height={small?15:28} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7h3l1 10H2L3 7Zm7.5 0h3l1 10h-5l1-10ZM18 7h3l1 10h-5l1-10Z"/></svg>;
+  return <HeartHandshake size={small?18:28} strokeWidth={1.8} aria-hidden="true"/>;
 }
 export function ShellTablePlay({game,me,serverNow,onAction,onInspect,canPlay=true}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -14,10 +14,10 @@ export function ShellTablePlay({game,me,serverNow,onAction,onInspect,canPlay=tru
   const same=game.picks[a]!==undefined&&game.picks[a]===game.picks[b];
   async function act(data){if(busy)return;setBusy(true);setError('');try{await onAction({...data,roundId:game.id});}catch(e){setError(e.message);}finally{setBusy(false);}}
   if(!playing)return <div className="shell-live shell-spectator">
-    <button type="button" className="shell-inspect-hit" aria-label="테이블 야바위 보기" onClick={()=>onInspect(game.id)}/>
+    <button type="button" className="shell-inspect-hit" aria-label="테이블 커플 게임 보기" onClick={()=>onInspect(game.id)}/>
   </div>;
   const message=revealed?(game.correct?'정답이에요!':'아쉬워요! 공은 여기 있었어요.'):shuffling?'공을 보고 따라가세요.':same?'같은 컵을 골랐어요.':'이야기하며 같은 컵을 골라요.';
-  return <div className={`shell-live${revealed?' is-revealed':''}`} role="group" aria-label="테이블 위 야바위">
+  return <div className={`shell-live${revealed?' is-revealed':''}`} role="group" aria-label="테이블 위 커플 게임">
     <p className="shell-live-message" role="status">{error||message}</p>
     {[0,1,2].map(cup=>{
       const chosen=game.players.filter(id=>game.picks[id]===cup);
@@ -42,8 +42,8 @@ export function ShellGameInfo({onClose}) {
     }
   }
   return <div className="shell-backdrop" onClick={onClose}><section className="shell-dialog shell-info" role="dialog" aria-modal="true" aria-labelledby="shell-info-title" ref={dialog} onClick={e=>e.stopPropagation()} onKeyDown={keys}>
-    <button type="button" className="shell-close" aria-label="야바위 안내 닫기" onClick={onClose}><X size={21}/></button>
-    <span className="shell-info-icon"><ShellCups/></span><h2 id="shell-info-title">야바위 게임</h2>
+    <button type="button" className="shell-close" aria-label="커플 게임 안내 닫기" onClick={onClose}><X size={21}/></button>
+    <span className="shell-info-icon"><ShellCups/></span><h2 id="shell-info-title">커플 게임</h2>
     <p className="shell-description">공이 든 컵을 함께 찾아요.</p>
     <div className="shell-condition"><strong>참여 조건</strong><p>1:1 대화 중에만 할 수 있어요.</p></div>
     <button type="button" className="shell-info-confirm" data-shell-info-confirm onClick={onClose}>확인</button>

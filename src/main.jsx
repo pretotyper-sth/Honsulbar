@@ -1,10 +1,14 @@
+import {track} from './ubl';
+import {sheetNeedsLogin} from './guest-access';
+import {LoginPrompt} from './LoginPrompt';
+import {WelcomeLanding} from './WelcomeLanding';
 import {entryRequirement} from './entry-check';
 import {AccountTransferCode,AccountTransferEntry} from './AccountTransferCode';
 import {visibleCheck,captureFacePair,profileCanSave,PhotoCaptureError,PHOTO_RETRY_HINTS} from './photo-verification';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IAP, loadFullScreenAd, showFullScreenAd, SafeAreaInsets, NavigationBar, graniteEvent, Screen } from '@apps-in-toss/web-framework';
-import { Button, BottomSheet, Badge, FaceCaptureNotice, FaceCaptureConsent, CameraVerificationStatus } from './ui';
+import { Button, SheetTitle, BottomSheet, Badge, FaceCaptureNotice, FaceCaptureConsent, CameraVerificationStatus } from './ui';
 import { ArrowLeft, ArrowRight, Bell, Camera, Check, ChevronDown, Clock3, DoorOpen, Coins, Gamepad2, MessageCircleMore, Mic, MicOff, Plus, Smile, Volume2, VolumeX, Speaker, Wine, X, ZoomIn, Flag, Wallet, Eye, LockKeyhole, ArrowLeftRight, Settings, UserRound } from 'lucide-react';
 import { REGIONS, CAPACITY, DRINKS, DRINK_DURATION_VERSION } from './model';
 import { findAvailableBars } from './quick-match';
@@ -29,8 +33,10 @@ import { BAR_OPERATIONS_DEFAULTS, DRINK_TIME_CHANGED } from './bar-operations';
 import { BarScene, BarViewOptions } from './BarScene';
 import { shellTrayPosition, shellLampTargets, flatTableAnchor, barVoice, FIRST_PERSON_WALK_SPEED, flatFacingIndicator, partnerFacing } from './bar-scene';
 import { SEATS as positions, POINT_PACKS, SUBSCRIPTIONS, adjacent } from './social';
+import {CouponRegistration} from './AdminCoupons';
 import { AdminPage } from './admin';
 import './style.css';
+import './guest-browse.css';
 
 const ANDROID_ACCOUNT_LINK_VISIBLE = false;
 const SCREEN_PROFILE_PHOTO_ONLY = import.meta.env.MODE === 'toss';
@@ -161,18 +167,24 @@ function storageFlag(key) { try { return localStorage.getItem(key) === '1'; } ca
 function setStorageFlag(key, on) { try { on ? localStorage.setItem(key, '1') : localStorage.removeItem(key); } catch {} }
 
 function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectionAudio} = {}) {
+  useEffect(()=>{track('app_open');},[]);
   const [waitlistAlerts, setWaitlistAlerts] = useState(() => storageFlag(WAITLIST_ALERT_KEY));
   const [pushAgreed, setPushAgreed] = useState(() => storageFlag(PUSH_AGREED_KEY));
   const waitlistAction = useRef(false);
   const [quickSearchStarted, setQuickSearchStarted] = useState(0);
+  const [pendingSearch,setPendingSearch]=useState(false);
   const [quickOffer, setQuickOffer] = useState(null);
   const quickSearchRequest = useRef(Promise.resolve());
   const [config, setConfig] = useState(null);
   const [server, setServer] = useState(null);
+  const [loginIntent,setLoginIntent]=useState(null);
+  const [couponHistory,setCouponHistory]=useState([]);
+  const [couponHistoryLoading,setCouponHistoryLoading]=useState(false);
+  const [couponHistoryError,setCouponHistoryError]=useState('');
   const [syncedAt, setSyncedAt] = useState(Date.now());
   const [visitClock, setVisitClock] = useState(null);
   const [clockNow, setClockNow] = useState(() => performance.now());
-  const [screen, setScreen] = useState(() => hasSession() ? 'loading' : 'onboarding');
+  const [screen, setScreen] = useState(() => hasSession() ? 'loading' : 'lobby');
   const [busy, setBusy] = useState(false);
   const [accountTransfer,setAccountTransfer] = useState(null);
   const [connectAndroid,setConnectAndroid]=useState(false);
@@ -303,6 +315,14 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const cameraDraw = useRef(0);
   const photoInspect = useRef(0);
   const subscriptionSection = useRef(null);
+  const subscriptionSeen=useRef(false);
+  useEffect(()=>{if(sheet==='welcome-intro')track('welcome_open');if(sheet==='shop')track('shop_view');},[sheet]);
+  useEffect(()=>{
+    if(sheet!=='shop'||!subscriptionSection.current)return;
+    subscriptionSeen.current=false;
+    const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){if(!subscriptionSeen.current)track('subscription_view');subscriptionSeen.current=true;observer.disconnect();}},{threshold:.3});
+    observer.observe(subscriptionSection.current);return()=>observer.disconnect();
+  },[sheet]);
   const barAudioContext = useRef(null);
   const orderLock = useRef(false);
   const previewLock = useRef(false);
@@ -334,7 +354,9 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       return value;
     });
   }
+  function requestLogin(intent){setLoginIntent(intent);setError('');open('login');}
   function open(value) {
+    if(!hasSession()&&sheetNeedsLogin(value)){requestLogin({kind:'sheet',sheet:value});return;}
     setError('');
     orderLock.current = false;
     setSheetState(current => {
@@ -349,6 +371,8 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     });
   }
   function closeSheet() {
+    if(sheet==='login'||sheet==='welcome-intro'){if(busy)return;setLoginIntent(null);}
+    if(sheet==='profile')setPendingSearch(false);
     if(sheet==='voice-consent' && busy)return;
     if(sheet==='voice-consent' && screen==='bar') { setPendingEntry(null);setSheet(null);run('leave').catch(fail);return; }
     setError('');
@@ -362,6 +386,15 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
 
   const member = server?.member || null;
   const me = member?.id;
+  useEffect(()=>{
+    if(!member){setCouponHistory([]);setCouponHistoryError('');setCouponHistoryLoading(false);return;}
+    if(sheet!=='shop')return;
+    let canceled=false;setCouponHistoryLoading(true);setCouponHistoryError('');
+    call('coupon-history').then(({result})=>{if(!canceled)setCouponHistory(result);})
+      .catch(()=>{if(!canceled)setCouponHistoryError('쿠폰 등록 내역을 불러오지 못했어요.');})
+      .finally(()=>{if(!canceled)setCouponHistoryLoading(false);});
+    return()=>{canceled=true;};
+  },[sheet,member?.id,member?.couponExpiresAt]);
   useEffect(()=>{setVoiceAgreed(null);setReportAudio(null);},[me]);
   const myPhoto = assetUrl(member?.photo) || null;
   const visit = server?.visit || null;
@@ -389,7 +422,20 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const shellEnabled=server?.shellGamesEnabled||config?.shellGamesReady;
   const ownShellGame=shellGames.find(game=>game.players.includes(me));
   const shellFirstLocked=ownShellGame?.phase==='playing';
-  useEffect(()=>{if(shellFirstLocked)setBarView('first');},[ownShellGame?.id,shellFirstLocked]);
+  const shellPreviousView=useRef(null);
+  useEffect(()=>{
+    if(shellFirstLocked){
+      if(shellPreviousView.current===null)shellPreviousView.current=barView;
+      setBarView('first');setShellLookRequest(v=>v+1);
+      return;
+    }
+    const restore=()=>{
+      if(shellPreviousView.current!==null){setBarView(shellPreviousView.current);shellPreviousView.current=null;}
+    };
+    // Leave the result visible before returning to the original view.
+    if(ownShellGame?.phase==='revealed'){const timer=setTimeout(restore,2200);return ()=>clearTimeout(timer);}
+    restore();
+  },[ownShellGame?.id,shellFirstLocked]);
   const inspectShell=id=>{if(shellGames.find(game=>game.id===id)?.players.includes(me)){setBarView('first');setShellLookRequest(v=>v+1);}else setShellDialog(id);};
   useEffect(()=>{if(shellDialog && !shellGames.some(game=>game.id===shellDialog))setShellDialog(null);},[shellDialog,activeFocus,server?.shellGames]);
   const neighbors = guests.filter(g => adjacent(seat, g.seat));
@@ -461,7 +507,9 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const screenedProfileReady = photoCheck === 'ok' || (accountPhotoVerified && !photoDraft);
   const canSaveProfile = SCREEN_PROFILE_PHOTO_ONLY ? screenedProfileReady : profileVerified;
   const nicknameError = validateNickname(profile.nickname || '');
-  const subscription = !!member?.subscribed || !!devSubscription;
+  const paidSubscription = !!member?.subscribed || !!devSubscription;
+  const couponActive = Date.parse(member?.couponExpiresAt) > Date.now();
+  const subscription = paidSubscription || couponActive;
   const subscriptionCancelAt = member?.subscribed
     ? (member.subAutoRenew === false ? (member.subExpiresAt || null) : null)
     : (devSubscription?.cancelAt ? (devSubscription.expiresAt || null) : null);
@@ -599,7 +647,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     setReactionMenu(false);
     reactionTrigger.current?.focus({preventScroll:true});
   }}>
-    {shellEnabled && activeFocus && <button type="button" className="bar-stage-button" aria-label="둘이 야바위 하기" onClick={()=>{setReactionMenu(false);if(ownShellGame?.phase==='revealed'){run('shell-game',{op:'dismiss',roundId:ownShellGame.id}).catch(fail);return;}setBarView('first');setShellLookRequest(v=>v+1);if(!ownShellGame)run('shell-game',{op:'start'}).catch(fail);}}><ShellCups small/></button>}
+    {shellEnabled && activeFocus && <button type="button" className="bar-stage-button" aria-label="커플 게임 시작하기" onClick={()=>{setReactionMenu(false);if(ownShellGame?.phase==='revealed'){run('shell-game',{op:'dismiss',roundId:ownShellGame.id}).catch(fail);return;}if(!ownShellGame)run('shell-game',{op:'start'}).catch(fail);}}><ShellCups small/></button>}
     <button ref={waitingGameTrigger} type="button" className="bar-stage-button bar-waiting-trigger"
       aria-label="혼자 기다리기 게임" aria-expanded={waitingGameOpen}
       aria-controls={waitingGameOpen ? 'bar-waiting-game' : undefined} aria-disabled={!canPlayWaitingGame}
@@ -693,6 +741,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   };
 
   async function run(action, data, extra = {}, options = {}) {
+    if(!hasSession()){requestLogin({kind:'action',action,data,extra});throw new Error('로그인 후 이용할 수 있어요.');}
     const id = ++sequence.current;
     const response = await call(action, data, { after: signalCursor.current, limit: historyLimitRef.current, ...extra }, options);
     const fresh = id > appliedSequence.current;
@@ -701,7 +750,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     return response.result;
   }
   function fail(e) {
-    if (e?.status === 401) { clearSession(); setServer(null); setVisitClock(null); previousState.current = null; setScreen('onboarding'); setSheet(null); }
+    if (e?.status === 401) { clearSession(); setServer(null); setVisitClock(null); previousState.current = null; setScreen('lobby'); setSheet(null); setLoginIntent(null); }
     setToast(e?.message || '요청을 완료하지 못했어요.');
   }
 
@@ -767,7 +816,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     run('state').then(() => restorePendingOrders()).catch(e => { if (e.status === 401) fail(e); else { setToast(e.message); setScreen('onboarding'); } });
   }, []);
   useEffect(() => {
-    if (!['lobby', 'bar'].includes(screen)) return undefined;
+    if (!hasSession() || !member || !['lobby', 'bar'].includes(screen)) return undefined;
     let stopped = false; let timer;
     const loop = async () => {
       if (stopped) return;
@@ -780,8 +829,8 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     };
     timer = setTimeout(loop, screen === 'bar' ? 400 : 6000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [screen, speaker, micSending, visit?.id, visit?.seat]);
-  useEffect(() => { if (['lobby', 'bar'].includes(screen)) run('state').catch(() => {}); }, [historyLimit]);
+  }, [screen, speaker, micSending, visit?.id, visit?.seat,member?.id]);
+  useEffect(() => { if (hasSession() && ['lobby', 'bar'].includes(screen)) run('state').catch(() => {}); }, [historyLimit]);
 
   const faceModel = useRef(null);
   const faceModelLoading = useRef(null);
@@ -1069,22 +1118,27 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     try {await navigator.clipboard.writeText(accountTransfer.code);setToast('연결 코드를 복사했어요.');}
     catch {setToast('연결 코드를 길게 눌러 복사해 주세요.');}
   }
-  async function completeOnboarding() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if(connectAndroid&&!/^[A-Za-z0-9_-]{22}$/.test(transferCode.trim()))throw new Error('연결 코드를 입력해 주세요.');
-      const state = await login(config || await getConfig().catch(() => ({})),connectAndroid?transferCode.trim():undefined);
-      appliedSequence.current = ++sequence.current;
-      stateHandler.current(state, true);
-      if (import.meta.env.VITE_QUICK_SEARCH_QA !== '1') {
-        try { localStorage.setItem('honsulbar:onboarding:v1', 'done'); } catch {}
-      }
-      if (entryRequirement(state.member) === 'profile' || entryRequirement(state.member) === 'photo') openProfileEditor(state.member);
-      restorePendingOrders();
-    } catch (e) { setToast(e?.message || '로그인하지 못했어요.'); }
-    finally { setBusy(false); }
+  async function completeLogin() {
+    if(busy)return;track('login_start');setBusy(true);setError('');
+    try{
+      const state=await login(config||await getConfig(),connectAndroid?transferCode.trim():undefined);
+      appliedSequence.current=++sequence.current;stateHandler.current(state,true);
+      setSheet(null);restorePendingOrders();
+    }catch(e){track('login_error');setError(e.message||'로그인하지 못했어요. 다시 시도해 주세요.');}
+    finally{setBusy(false);}
   }
+  useEffect(()=>{
+    if(!member||!loginIntent||busy)return;
+    const intent=loginIntent;setLoginIntent(null);
+    if(intent.kind==='entry')proceedEntry(intent.target,intent.options);
+    else if(intent.kind==='search')startQuickSearch();
+    else if(intent.kind==='profile')openProfileEditor();
+    else if(intent.kind==='preview')requestPreview(intent.target);
+    else if(intent.kind==='waitlist')requestWaitlist(intent.target);
+    else if(intent.kind==='alerts')setWaitlistAlertEnabled(intent.on);
+    else if(intent.kind==='action')run(intent.action,intent.data,intent.extra).then(()=>{if(intent.action==='coupon-claim'){open('shop');setToast('쿠폰을 등록했어요.');}}).catch(fail);
+    else if(intent.kind==='sheet')open(intent.sheet);
+  },[member?.id,loginIntent,busy]);
   async function submitInquiry() {
     if (busy) return;
     setBusy(true);
@@ -1186,6 +1240,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     return consent;
   }
   async function requestWaitlist(target) {
+    if(!member){requestLogin({kind:'waitlist',target});return;}
     if (waitlistAction.current) return;
     const targetRegion = target.region || region;
     const current = rooms[targetRegion]?.find(room => room.number === target.number);
@@ -1210,6 +1265,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     finally { waitlistAction.current = false; }
   }
   async function setWaitlistAlertEnabled(on) {
+    if(!member){requestLogin({kind:'alerts',on});return;}
     if (waitlistAction.current) return;
     waitlistAction.current = true;
     try {
@@ -1227,6 +1283,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     return waitlist.includes(`${target.region || region}:${target.number}`) ? '알림 신청됨' : '빈자리 알림 받기';
   }
   async function attendance() {
+    if(!member){requestLogin({kind:'sheet',sheet:'shop'});return;}
     if (wallet.attendanceDate === today || adInProgress) return;
     setAdInProgress(true);
     let claim;
@@ -1322,6 +1379,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     } catch { done(); setToast('결제를 시작하지 못했어요.'); }
   }
   function requestPreview(target) {
+    if(!member){requestLogin({kind:'preview',target});return;}
     if (target.quickOfferId) { setPreviewRoom(target); open('preview'); return; }
     if (rooms[target.region || region]?.find(r => r.number === target.number)?.hasReportedGuest) { setToast('이용자 보호를 위해 현재 이용할 수 없는 바예요.'); return; }
     const current = rooms[target.region || region]?.find(room => room.number === target.number) || target;
@@ -1403,6 +1461,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
 
   function cancelOutgoing() { if (outgoing) run('cancel', { id: outgoing.id }).then(() => setToast('요청을 취소했어요.')).catch(fail); }
   async function openProfileEditor(source = member) {
+    if(!member){requestLogin({kind:'profile'});return;}
     const requestId = ++photoInspect.current;
     setPhotoRetryHint('');
     setPhotoSelectionError('');
@@ -1440,7 +1499,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       setSheet(null); setToast('프로필을 저장했어요.');
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  const mustCancelSubscription = subscription && (member?.subscribed ? member.subAutoRenew !== false : !subscriptionCancelAt);
+  const mustCancelSubscription = paidSubscription && (member?.subscribed ? member.subAutoRenew !== false : !subscriptionCancelAt);
   function openCancellationFaq() {
     setOpenFaq(FAQ_ITEMS.findIndex(([question]) => question === '정기 구독은 어떻게 해지하나요?'));
     open('faq');
@@ -1465,11 +1524,13 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   function openSubscriptionManager() { setFocusSubscription(true); open('shop'); }
-  function requestSubscriptionChange() { open(subscription ? 'subscription-cancel-guide' : 'subscription-confirm'); }
+  function requestSubscriptionChange() { if(!paidSubscription){if(!subscriptionSeen.current){track('subscription_view');subscriptionSeen.current=true;}track('subscription_start');}open(paidSubscription ? 'subscription-cancel-guide' : 'subscription-confirm'); }
   function startSubscription() {
+    track('subscription_confirm');
     if (server?.safetyPaused) { setToast('안전 점검 중에는 새 결제를 진행할 수 없어요.'); return; }
     const localPreview = !insideToss() && (config?.devLogin || /^(localhost|127\.0\.0\.1)$/.test(location.hostname));
     if (localPreview) {
+      track('subscription_mock');
       setDevSubscription({ expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(), cancelAt: null });
       setSheet('shop');
       setToast('테스트로 정기 구독을 시작했어요.');
@@ -1492,13 +1553,13 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
             processProductGrant: async ({ orderId }) => { try { await run('purchase', undefined, { orderId }); return true; } catch { return false; } },
           },
           onEvent: event => { if (event.type === 'success' || event.type === 'purchased') { done(); setSheet('shop'); setToast('구독을 시작해 입장·연장이 무료예요.'); } },
-          onError: err => { done(); if (!canceledPurchase(err)) setToast('구독을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.'); },
+          onError: err => { track(canceledPurchase(err)?'subscription_cancel':'subscription_error');done(); if (!canceledPurchase(err)) setToast('구독을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.'); },
         });
-      } catch { done(); setToast('구독을 시작하지 못했어요.'); }
+      } catch { track('subscription_error');done(); setToast('구독을 시작하지 못했어요.'); }
     })();
   }
   function confirmSubscriptionChange() {
-    if (!subscription) { startSubscription(); return; }
+    if (!paidSubscription) { startSubscription(); return; }
     setSheet('shop');
     setToast(subscriptionCancelAt ? '토스 결제 내역에서 다시 켤 수 있어요.' : '토스 결제 내역에서 해지하면 반영돼요.');
   }
@@ -1543,11 +1604,12 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     } catch(error) { fail(error); } finally { setBusy(false); }
   }
   function proceedEntry(target, { confirm, consented } = {}) {
+    if(!member){requestLogin({kind:'entry',target,options:{confirm}});return;}
     if(!hasVoiceConsent && !consented) { setPendingEntry(target); setVoiceConsentChecked(false); open('voice-consent'); return; }
     setEntryRoom({ region: target.region || region, number: target.number, count: target.count, firstGuest: target.firstGuest, quickOfferId: target.quickOfferId });
     const requirement = entryRequirement(member);
     if (requirement === 'adult') {
-      clearSession();setSheet(null);setScreen('onboarding');
+      clearSession();setServer(null);previousState.current=null;setScreen('lobby');requestLogin({kind:'entry',target,options:{confirm}});
       setToast('성인 확인을 갱신하려면 토스 로그인을 다시 진행해 주세요.');return;
     }
     if (requirement) { setPendingEntry(target);openProfileEditor(); return; }
@@ -1733,7 +1795,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     ? [returnRoom, ...resultRooms.filter(room => !leftoverFor(room))]
     : resultRooms;
   const quickWaiting = !!quickSearchStarted && !displayedRooms.length;
-  const canAutoMatch = !entryRequirement(member);
+  const canAutoMatch = !!member && !entryRequirement(member);
   const searchingForMatch = screen === 'lobby' && !!quickSearchStarted &&
     (!quickRooms.some(room => room.count < CAPACITY) || !!quickOffer) && canAutoMatch && !server?.safetyPaused;
 
@@ -1794,16 +1856,19 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   }, [quickOffer, screen, sheet, previewRoom?.quickOfferId, entryRoom?.quickOfferId]);
 
   function startQuickSearch() {
+    track('entry_intent');
     if (server?.safetyPaused) return;
+    if (!member) {setLoginIntent({kind:'search'});open('welcome-intro');return;}
     if (!canAutoMatch) {
-      if (entryRequirement(member) === 'adult') { clearSession(); setScreen('onboarding'); }
-      else openProfileEditor();
+      if (entryRequirement(member) === 'adult') {clearSession();setServer(null);previousState.current=null;setScreen('lobby');requestLogin({kind:'search'});}
+      else {setPendingSearch(true);openProfileEditor();}
       return;
     }
     setNotifiedRoom(null);
     setQuickOffer(null);
     setQuickSearchStarted(Date.now());
   }
+  useEffect(()=>{if(pendingSearch&&member&&!entryRequirement(member)&&sheet===null&&!busy){setPendingSearch(false);startQuickSearch();}},[pendingSearch,member,sheet,busy]);
   function cancelQuickSearch() {
     setQuickSearchStarted(0);
     setQuickOffer(null);
@@ -1817,6 +1882,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
 
   const selectBarView = useCallback(view => {
     if(shellFirstLocked&&view!=='first')return;
+    shellPreviousView.current=null;
     if (view !== 'first' && !activeFocus) setFacing(angle => Math.max(-90, Math.min(90, angle)));
     setBarView(view);
   }, [activeFocus,shellFirstLocked]);
@@ -1923,8 +1989,8 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
         <div><span>03</span><p><strong>듣고 싶은 쪽으로 돌리기</strong><small>방향을 조절해 그쪽 목소리에 집중해요.</small></p></div>
       </div>
       <div className="onboarding-notice">만 19세 이상만 이용할 수 있어요.</div>
-      {ANDROID_ACCOUNT_LINK_VISIBLE&&config?.accountTransferReady&&<AccountTransferEntry source="Android" connect={connectAndroid} code={transferCode} onChange={setTransferCode} onToggle={()=>{setConnectAndroid(value=>!value);setTransferCode('');}} busy={busy}/>}
-      <Button size="xlarge" display="block" disabled={busy} onClick={completeOnboarding}>{busy ? '로그인하는 중…' : '시작하기'}</Button>    </div>
+      {member&&ANDROID_ACCOUNT_LINK_VISIBLE&&config?.accountTransferReady&&<AccountTransferEntry source="Android" connect={connectAndroid} code={transferCode} onChange={setTransferCode} onToggle={()=>{setConnectAndroid(value=>!value);setTransferCode('');}} busy={busy}/>}
+      <Button size="xlarge" display="block" disabled={busy} onClick={()=>setScreen('lobby')}>둘러보기</Button>    </div>
     {toast && <div className="toast" role="status">{toast}</div>}
   </main></>;
 
@@ -2001,10 +2067,10 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
         <Button className="quick-guide" size="small" variant="weak" onClick={()=>open('quick-safety')}>안전한 대화 가이드</Button>
         <div className="lobby-footer">
           <p className="entry-benefit">{server?.safetyPaused ? '안전 점검 중이에요. 잠시 후 다시 이용해 주세요.' : '입장 시 포인트가 차감돼요.'}</p>
-          <Button size="xlarge" display="block" disabled={server?.safetyPaused} onClick={startQuickSearch}>혼술바 입장하기</Button>
+          <Button size="xlarge" display="block" disabled={server?.safetyPaused} onClick={startQuickSearch}>{member?'혼술바 입장하기':'로그인하고 입장하기'}</Button>
         </div>
       </>}
-    </section> : <section className="bar-screen">
+    </section> : <section className="bar-screen" data-bar-view={barView}>
       <div className="room-heading"><div className="room-heading-title"><h1 className="room-title">{room.region} {room.number}호점</h1><button type="button" className="icon-button room-leave-button" aria-label="혼술바 나가기" onClick={()=>open('leave')}><DoorOpen size={20}/></button></div><span className="occupancy"><i className="green-dot"/>{guests.length+1}<span> / 12</span></span></div>
       <div className={`time-strip ${seconds < 300 && !unlimitedSeat ? 'time-low' : ''}`}><Clock3 size={16}/><span>{unlimitedSeat ? '사장 자리' : soloPaused ? '혼자 대기 중 · 시간 일시정지' : '남은 시간'}</span><strong>{unlimitedSeat ? '시간 제한 없음' : time}</strong><button aria-label="메뉴판 열고 시간 연장" onClick={() => {setSelection(wallet.drinkId || 'highball'); open('menu');}}><Plus size={18}/></button></div>
       <div className={`bar-stage${showViewGuide ? ' has-view-guide' : ''}`}>
@@ -2068,10 +2134,12 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     </section>}
   </main>
       {screen === 'bar' && voiceVersion && hasVoiceConsent && <p className="voice-safety-notice">{config?.fullVoiceReady ? '신고 보호 · 들리는 대화 음성 보관 중' : '신고 보호 · 최근 20초 기기 임시 보관 · 신고 시 선택 제출'}</p>}
-      <BottomSheet open={!!sheet} onClose={closeSheet} ariaLabelledBy="sheet-title" className={`app-bottom-sheet${sheet === 'profile' ? ' profile-bottom-sheet' : ''}${screen === 'bar' && BAR_SHEETS.has(sheet) ? ' bar-bottom-sheet' : ''}`}>
-      <div className={`sheet sheet-compact ${sheet === 'guest' ? 'sheet-guest' : ''} ${sheet === 'profile' ? 'sheet-profile' : ''} ${!SCREEN_PROFILE_PHOTO_ONLY && sheet === 'verify-profile' ? 'sheet-camera' : ''} ${sheet === 'region-request' ? 'sheet-region-request' : ''}`} onKeyDown={sheet === 'bar-view' || sheet === 'bar-seats' ? handleBarSheetKeys : undefined}><button className="close icon-button" aria-label="닫기" onClick={closeSheet}><X size={22}/></button>
-      {sheet === 'bar-view' && <><h2 id="sheet-title">바 시점</h2><BarViewOptions lockedFirst={shellFirstLocked} view={barView} onChange={view => {selectBarView(view); closeSheet();}}/></>}
-      {sheet === 'bar-seats' && <><h2 id="sheet-title">자리 선택</h2><div className="bar-seat-options">
+      <BottomSheet open={!!sheet} onClose={closeSheet} ariaLabelledBy="sheet-title" className={`app-bottom-sheet${sheet === 'profile' ? ' profile-bottom-sheet' : ''}${sheet === 'welcome-intro' ? ' welcome-bottom-sheet' : ''}${screen === 'bar' && BAR_SHEETS.has(sheet) ? ' bar-bottom-sheet' : ''}`}>
+      <div key={sheet} className={`sheet sheet-compact ${sheet === 'welcome-intro' ? 'sheet-welcome' : ''} ${sheet === 'guest' ? 'sheet-guest' : ''} ${sheet === 'profile' ? 'sheet-profile' : ''} ${!SCREEN_PROFILE_PHOTO_ONLY && sheet === 'verify-profile' ? 'sheet-camera' : ''} ${sheet === 'region-request' ? 'sheet-region-request' : ''}`} onKeyDown={sheet === 'bar-view' || sheet === 'bar-seats' ? handleBarSheetKeys : undefined}>
+      {sheet==='welcome-intro'&&<WelcomeLanding drinks={drinks} busy={busy} paused={server?.safetyPaused} onEnter={()=>{const intent=loginIntent||{kind:'search'};if(insideToss()){setLoginIntent(intent);completeLogin();}else requestLogin(intent);}}/>}
+      {sheet==='login'&&<LoginPrompt local={!!config?.devLogin&&!insideToss()} intent={loginIntent} busy={busy} onContinue={completeLogin} onCancel={closeSheet}/>}
+      {sheet === 'bar-view' && <><SheetTitle>바 시점</SheetTitle><BarViewOptions lockedFirst={shellFirstLocked} view={barView} onChange={view => {selectBarView(view); closeSheet();}}/></>}
+      {sheet === 'bar-seats' && <><SheetTitle>자리 선택</SheetTitle><div className="bar-seat-options">
         {positions.map((_, index) => {
           const person = guests.find(guest => guest.seat === index);
           const mine = index === seat;
@@ -2084,7 +2152,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
         })}
       </div></>}
       {sheet === 'quick-region' && <>
-        <h2 id="sheet-title">선호 지역</h2>
+        <SheetTitle>선호 지역</SheetTitle>
         <div className="quick-region-options" role="group" aria-label="지역 선택">
           {REGIONS.map(name => <button key={name} type="button" aria-pressed={name === region}
             onClick={() => { setRegion(name); cancelQuickSearch(); closeSheet(); }}>
@@ -2096,7 +2164,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
         </div>
       </>}
       {sheet==='quick-safety'&&<>
-        <h2 id="sheet-title">안전한 대화 가이드</h2>
+        <SheetTitle>안전한 대화 가이드</SheetTitle>
         <div className="quick-safety-rules">
           <p className="sheet-description"><strong>위험한 행동</strong><br/>성희롱, 욕설·협박, 금전 요구</p>
           <p className="sheet-description"><strong>상대를 존중해 주세요</strong><br/>혐오·차별, 연락처 강요, 거절 후 반복되는 요구</p>
@@ -2105,12 +2173,12 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
         <div className="settings-list"><button onClick={()=>{setLegalSrc(COMMUNITY_POLICY_URL);open('legal-doc');}}>커뮤니티 가이드라인 보기<ArrowRight size={16}/></button></div>
         <div className="sheet-inline-cta"><Button display="block" onClick={closeSheet}>확인</Button></div>
       </>}
-      {(sheet === 'welcome' || sheet === 'menu') && <><p className="eyebrow">{isWelcome ? (room?.firstGuest ? `${room.region} · 첫 손님으로 입장` : `${room?.region} ${room?.number}호점 입장`) : '메뉴판'}</p><h2 id="sheet-title">{isWelcome ? '어떤 음료로 시작할까요?' : '한 잔 더 하고 갈까요?'}</h2><p className="sheet-description">{isWelcome ? (subscription ? '구독 중이면 입장에 포인트가 차감되지 않아요.' : '입장 시 포인트가 차감돼요.') : '주문한 잔은 내 사진 옆에 놓여요.'}</p><div className="menu">{drinks.filter(item => !isWelcome || item.id !== 'wine-hour').map(item => <button className={selection === item.id ? 'chosen' : ''} key={item.id} aria-pressed={selection === item.id} onClick={() => {setSelection(item.id);setError('');}}><div className="drink-illustration"><Glass id={item.id}/></div><span><strong>{item.name}</strong><small>{item.note}</small><em>{`+${item.minutes}분`}</em></span><span className="menu-price">{isWelcome ? `입장 ${item.price.toLocaleString()}P` : `${item.price.toLocaleString()} P`}{selection === item.id && <Check size={16}/>}</span></button>)}</div><div className="order-summary"><span>보유 포인트<b>{wallet.balance.toLocaleString()} P</b></span><span>{subscription ? '구독 이용' : (isWelcome ? '입장 후 남는 포인트' : '주문 후 남는 포인트')}<strong>{subscription ? '0 P' : `${Math.max(0,wallet.balance-price).toLocaleString()} P`}</strong></span></div><p className="digital-note">음료는 취향을 표현하는 아이템이에요.</p>{!subscription && wallet.balance<price?<><div className="insufficient-state"><strong>{(price-wallet.balance).toLocaleString()}P가 더 필요해요</strong><span>충전 후 {isWelcome ? '입장' : '주문'}할 수 있어요.</span></div><Button className="sheet-recharge-cta" size="xlarge" display="block" onClick={()=>open('shop')}>포인트 충전하기</Button><p className="footnote">충전 후 선택한 음료로 이용해요.</p></>:<div className="sheet-inline-cta"><Button size="xlarge" display="block" disabled={busy} onClick={confirmOrder}>{subscription ? (isWelcome ? `${chosen.minutes}분 입장하기` : `주문 · ${chosen.minutes}분 연장`) : (isWelcome ? `${price.toLocaleString()} 포인트로 ${chosen.minutes}분 입장하기` : `${price.toLocaleString()} 포인트로 주문 · ${chosen.minutes}분 연장`)}</Button><p className="footnote">{subscription ? '구독 기간에는 입장·연장에 포인트가 차감되지 않아요.' : (isWelcome ? (leftover ? '다른 호점에 입장하면 남은 이용시간은 끝나요.' : '바를 나가도 이 호점 이용시간은 이어져요.') : '주문을 누르면 포인트가 차감되고 이용시간이 늘어나요.')}</p></div>}</>}
-      {sheet === 'preview' && previewRoom && <><p className="eyebrow">{previewRoom.region} {previewRoom.number}호점</p><h2 id="sheet-title">{previewGuests ? '지금 이 바의 손님들' : previewRoom.quickOfferId ? '입장 가능한 자리가 없어졌어요' : '들어가기 전에 살짝 볼까요?'}</h2>{previewGuests ? <><p className="sheet-description">미리보기 시점에 확인된 손님들이에요. 입장할 때는 달라질 수 있어요.</p><div className="preview-portraits">{previewGuests.map(g => <div key={g.id} className={g.gender}><img src={g.photo} alt={previewOffer ? g.nickname : '미리보기 손님'}/></div>)}</div>{previewOffer && <p className="sheet-description">{previewOffer.guest.nickname}</p>}{rooms[previewRoom.region].find(r => r.number === previewRoom.number)?.count === CAPACITY ? <Button size="xlarge" display="block" disabled={server?.safetyPaused} onClick={()=>requestWaitlist(previewRoom)}>{waitlistLabel(previewRoom)}</Button> : <Button size="xlarge" display="block" onClick={() => requestEntry(previewRoom)}>이 바에 입장하기</Button>}</> : previewRoom.quickOfferId ? <Button display="block" onClick={closeSheet}>닫기</Button> : <><div className="locked-preview"><LockKeyhole size={29}/><span>미리보기로 손님 사진을 확인해요.</span></div><p className="sheet-description">입장·자리 예약은 포함되지 않아요.</p><div className="order-summary"><span>보유 포인트<b>{wallet.balance.toLocaleString()} P</b></span><span>{subscription ? '구독 이용' : '구매 후 남는 포인트'}<strong>{subscription ? '0 P' : `${Math.max(0,wallet.balance-500).toLocaleString()} P`}</strong></span></div><Button size="xlarge" display="block" disabled={!subscription && wallet.balance < 500} onClick={buyPreview}>{subscription ? '미리보기' : '500P로 미리보기'}</Button></>}</>}
-      {sheet === 'incoming' && incoming && <><p className="eyebrow">자리 양보 요청</p><h2 id="sheet-title">자리 바꿔주실래요?</h2><p className="sheet-description">다른 손님이 지금 내 자리를 부탁했어요.<br/>{incomingSeconds}초 안에 수락하면 500P를 받아요.<br/>오늘 남은 보상 {Math.max(0,DAILY_SWAP_REWARD_LIMIT-dailySwapRewards)}회</p><div className="swap-reward"><ArrowLeftRight size={24}/><strong>+500 P</strong><span>수락과 동시에 적립</span></div><div className="actions"><Button color="dark" variant="weak" disabled={busy} onClick={() => respondSwap(false)}>거절하기</Button><Button size="xlarge" disabled={busy || dailySwapRewards >= DAILY_SWAP_REWARD_LIMIT} onClick={() => respondSwap(true)}>{dailySwapRewards >= DAILY_SWAP_REWARD_LIMIT ? '오늘 보상 한도에 도달했어요' : '양보하고 500P 받기'}</Button></div><div className="sheet-inline-cta"><Button display="block" color="dark" variant="weak" disabled={busy} onClick={() => respondSwap(false,true)}>이 자리에서는 자동 거절</Button></div></>}
+      {(sheet === 'welcome' || sheet === 'menu') && <><p className="eyebrow">{isWelcome ? (room?.firstGuest ? `${room.region} · 첫 손님으로 입장` : `${room?.region} ${room?.number}호점 입장`) : '메뉴판'}</p><SheetTitle>{isWelcome ? '어떤 음료로 시작할까요?' : '한 잔 더 하고 갈까요?'}</SheetTitle><p className="sheet-description">{isWelcome ? (subscription ? (couponActive?'무료 이용 기간에는 입장 포인트가 차감되지 않아요.':'구독 중이면 입장에 포인트가 차감되지 않아요.') : '입장 시 포인트가 차감돼요.') : '주문한 잔은 내 사진 옆에 놓여요.'}</p><div className="menu">{drinks.filter(item => !isWelcome || item.id !== 'wine-hour').map(item => <button className={selection === item.id ? 'chosen' : ''} key={item.id} aria-pressed={selection === item.id} onClick={() => {setSelection(item.id);setError('');}}><div className="drink-illustration"><Glass id={item.id}/></div><span><strong>{item.name}</strong><small>{item.note}</small><em>{`+${item.minutes}분`}</em></span><span className="menu-price">{isWelcome ? `입장 ${item.price.toLocaleString()}P` : `${item.price.toLocaleString()} P`}{selection === item.id && <Check size={16}/>}</span></button>)}</div><div className="order-summary"><span>보유 포인트<b>{wallet.balance.toLocaleString()} P</b></span><span>{subscription ? (couponActive?'쿠폰 이용':'구독 이용') : (isWelcome ? '입장 후 남는 포인트' : '주문 후 남는 포인트')}<strong>{subscription ? '0 P' : `${Math.max(0,wallet.balance-price).toLocaleString()} P`}</strong></span></div><p className="digital-note">음료는 취향을 표현하는 아이템이에요.</p>{!subscription && wallet.balance<price?<><div className="insufficient-state"><strong>{(price-wallet.balance).toLocaleString()}P가 더 필요해요</strong><span>충전 후 {isWelcome ? '입장' : '주문'}할 수 있어요.</span></div><Button className="sheet-recharge-cta" size="xlarge" display="block" onClick={()=>open('shop')}>포인트 충전하기</Button><p className="footnote">충전 후 선택한 음료로 이용해요.</p></>:<div className="sheet-inline-cta"><Button size="xlarge" display="block" disabled={busy} onClick={confirmOrder}>{subscription ? (isWelcome ? `${chosen.minutes}분 입장하기` : `주문 · ${chosen.minutes}분 연장`) : (isWelcome ? `${price.toLocaleString()} 포인트로 ${chosen.minutes}분 입장하기` : `${price.toLocaleString()} 포인트로 주문 · ${chosen.minutes}분 연장`)}</Button><p className="footnote">{subscription ? '무료 이용 기간에는 입장·연장에 포인트가 차감되지 않아요.' : (isWelcome ? (leftover ? '다른 호점에 입장하면 남은 이용시간은 끝나요.' : '바를 나가도 이 호점 이용시간은 이어져요.') : '주문을 누르면 포인트가 차감되고 이용시간이 늘어나요.')}</p></div>}</>}
+      {sheet === 'preview' && previewRoom && <><p className="eyebrow">{previewRoom.region} {previewRoom.number}호점</p><SheetTitle>{previewGuests ? '지금 이 바의 손님들' : previewRoom.quickOfferId ? '입장 가능한 자리가 없어졌어요' : '들어가기 전에 살짝 볼까요?'}</SheetTitle>{previewGuests ? <><p className="sheet-description">미리보기 시점에 확인된 손님들이에요. 입장할 때는 달라질 수 있어요.</p><div className="preview-portraits">{previewGuests.map(g => <div key={g.id} className={g.gender}><img src={g.photo} alt={previewOffer ? g.nickname : '미리보기 손님'}/></div>)}</div>{previewOffer && <p className="sheet-description">{previewOffer.guest.nickname}</p>}{rooms[previewRoom.region].find(r => r.number === previewRoom.number)?.count === CAPACITY ? <Button size="xlarge" display="block" disabled={server?.safetyPaused} onClick={()=>requestWaitlist(previewRoom)}>{waitlistLabel(previewRoom)}</Button> : <Button size="xlarge" display="block" onClick={() => requestEntry(previewRoom)}>이 바에 입장하기</Button>}</> : previewRoom.quickOfferId ? <Button display="block" onClick={closeSheet}>닫기</Button> : <><div className="locked-preview"><LockKeyhole size={29}/><span>미리보기로 손님 사진을 확인해요.</span></div><p className="sheet-description">입장·자리 예약은 포함되지 않아요.</p><div className="order-summary"><span>보유 포인트<b>{wallet.balance.toLocaleString()} P</b></span><span>{subscription ? (couponActive?'쿠폰 이용':'구독 이용') : '구매 후 남는 포인트'}<strong>{subscription ? '0 P' : `${Math.max(0,wallet.balance-500).toLocaleString()} P`}</strong></span></div><Button size="xlarge" display="block" disabled={!subscription && wallet.balance < 500} onClick={buyPreview}>{subscription ? '미리보기' : '500P로 미리보기'}</Button></>}</>}
+      {sheet === 'incoming' && incoming && <><p className="eyebrow">자리 양보 요청</p><SheetTitle>자리 바꿔주실래요?</SheetTitle><p className="sheet-description">다른 손님이 지금 내 자리를 부탁했어요.<br/>{incomingSeconds}초 안에 수락하면 500P를 받아요.<br/>오늘 남은 보상 {Math.max(0,DAILY_SWAP_REWARD_LIMIT-dailySwapRewards)}회</p><div className="swap-reward"><ArrowLeftRight size={24}/><strong>+500 P</strong><span>수락과 동시에 적립</span></div><div className="actions"><Button color="dark" variant="weak" disabled={busy} onClick={() => respondSwap(false)}>거절하기</Button><Button size="xlarge" disabled={busy || dailySwapRewards >= DAILY_SWAP_REWARD_LIMIT} onClick={() => respondSwap(true)}>{dailySwapRewards >= DAILY_SWAP_REWARD_LIMIT ? '오늘 보상 한도에 도달했어요' : '양보하고 500P 받기'}</Button></div><div className="sheet-inline-cta"><Button display="block" color="dark" variant="weak" disabled={busy} onClick={() => respondSwap(false,true)}>이 자리에서는 자동 거절</Button></div></>}
       {sheet === 'gift-send' && selectedGuest && chosen && <>
         <p className="eyebrow">한 잔 보내기</p>
-        <h2 id="sheet-title">{selectedGuest.nickname || '손님'}님께 어떤 한 잔을 보낼까요?</h2>
+        <SheetTitle>{selectedGuest.nickname || '손님'}님께 어떤 한 잔을 보낼까요?</SheetTitle>
         <p className="sheet-description">상대가 받으면 내 포인트가 차감되고, 상대에게 음료와 이용시간이 추가돼요.</p>
         <div className="menu">
           {drinks.map(drink => <button key={drink.id} type="button" className={selection === drink.id ? 'chosen' : ''}
@@ -2126,7 +2194,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       </>}
       {sheet === 'gift-receive' && reviewedGift && offeredDrink && <>
         <p className="eyebrow">도착한 한 잔</p>
-        <h2 id="sheet-title">저쪽 {giftSender?.nickname ? `${giftSender.nickname}님` : '손님'}이 사는 겁니다.</h2>
+        <SheetTitle>저쪽 {giftSender?.nickname ? `${giftSender.nickname}님` : '손님'}이 사는 겁니다.</SheetTitle>
         <div className="order-summary">
           <span>{offeredDrink.name}<b>이용시간 +{offeredDrink.minutes}분</b></span>
           <Glass id={offeredDrink.id} minutes={offeredDrink.minutes}/>
@@ -2136,53 +2204,54 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
           <Button size="xlarge" disabled={busy} onClick={() => respondToDrinkGift(true)}>감사히 받을게요</Button>
         </div>
       </>}
-      {sheet === 'seat-request' && selectedGuest && <><p className="eyebrow">자리 양보 부탁</p><h2 id="sheet-title">자리 양보를 부탁할까요?</h2><p className="sheet-description">상대가 수락하면 500P를 보내고 서로 자리를 바꿔요.<br/>거절하거나 취소하면 포인트는 사용되지 않아요.<br/>같은 자리에는 한 번만 부탁할 수 있어요.<br/>오늘 남은 요청 {Math.max(0,DAILY_SWAP_REQUEST_LIMIT-dailySwapRequests)}회</p><div className="order-summary"><span>보유 포인트<b>{wallet.balance.toLocaleString()} P</b></span><span>수락 후 남는 포인트<strong>{Math.max(0,wallet.balance-500).toLocaleString()} P</strong></span></div><Button size="xlarge" display="block" disabled={wallet.balance < 500 || !!outgoing || dailySwapRequests >= DAILY_SWAP_REQUEST_LIMIT || (seatRequestCounts[`${selectedGuest.id}:${selectedGuest.seat}`] || 0) >= 1} onClick={sendSeatRequest}>{dailySwapRequests >= DAILY_SWAP_REQUEST_LIMIT ? '오늘 요청 한도에 도달했어요' : (seatRequestCounts[`${selectedGuest.id}:${selectedGuest.seat}`] || 0) >= 1 ? '이미 요청했어요' : '500 포인트로 자리 양보 부탁하기'}</Button></>}
-      {sheet==='shop'&&<><h2 id="sheet-title">내 포인트</h2><div className="point-balance"><Coins size={24}/><strong>{wallet.balance.toLocaleString()}<small> P</small></strong></div>
+      {sheet === 'seat-request' && selectedGuest && <><p className="eyebrow">자리 양보 부탁</p><SheetTitle>자리 양보를 부탁할까요?</SheetTitle><p className="sheet-description">상대가 수락하면 500P를 보내고 서로 자리를 바꿔요.<br/>거절하거나 취소하면 포인트는 사용되지 않아요.<br/>같은 자리에는 한 번만 부탁할 수 있어요.<br/>오늘 남은 요청 {Math.max(0,DAILY_SWAP_REQUEST_LIMIT-dailySwapRequests)}회</p><div className="order-summary"><span>보유 포인트<b>{wallet.balance.toLocaleString()} P</b></span><span>수락 후 남는 포인트<strong>{Math.max(0,wallet.balance-500).toLocaleString()} P</strong></span></div><Button size="xlarge" display="block" disabled={wallet.balance < 500 || !!outgoing || dailySwapRequests >= DAILY_SWAP_REQUEST_LIMIT || (seatRequestCounts[`${selectedGuest.id}:${selectedGuest.seat}`] || 0) >= 1} onClick={sendSeatRequest}>{dailySwapRequests >= DAILY_SWAP_REQUEST_LIMIT ? '오늘 요청 한도에 도달했어요' : (seatRequestCounts[`${selectedGuest.id}:${selectedGuest.seat}`] || 0) >= 1 ? '이미 요청했어요' : '500 포인트로 자리 양보 부탁하기'}</Button></>}
+      {sheet==='shop'&&<><SheetTitle>내 포인트</SheetTitle><div className="point-balance"><Coins size={24}/><strong>{wallet.balance.toLocaleString()}<small> P</small></strong></div>
         <h3 className="section-title">포인트 모으기</h3>
         <div className="shop-list">
           <div className="shop-row"><span><strong>매일 출석</strong><small>광고 보고 하루 한 번 1,000P</small></span><Button size="small" variant="weak" disabled={wallet.attendanceDate===today || adInProgress} onClick={attendance}>{wallet.attendanceDate===today?'완료':adInProgress?'시청 중…':'광고 보기'}</Button></div>
           <div className="shop-row"><span><strong>자리 양보</strong><small>요청을 수락하고 자리를 바꾸면</small></span><b>+500P</b></div>
         </div>
         <h3 className="section-title">포인트 충전</h3><p className="shop-note">많이 충전할수록 보너스를 받아요.</p><div className="point-packs">{POINT_PACKS.map(pack=><button key={pack.points} onClick={()=>{setShopPack(pack);open('charge');}}><span>{pack.points.toLocaleString()} P {pack.bonus>0&&<em>{pack.label}</em>}</span><strong>{pack.won.toLocaleString()}원 <ArrowRight size={15}/></strong></button>)}</div>
-        <h3 ref={subscriptionSection} className="section-title">정기 구독</h3><div className={`subscription-card ${subscriptionCancelAt?'is-canceling':''}`}><div><strong>{subscription?subscriptionCancelAt?'해지됨':'이용 중':`${SUBSCRIPTIONS[0].price.toLocaleString()}원`}</strong><small>{subscriptionCancelAt?`${subscriptionEndLabel()}까지 이용할 수 있어요.`:'입장·연장·미리보기 제한 없이 사용'}</small></div><Button size="small" variant="weak" onClick={requestSubscriptionChange}>{subscription?'해지 방법':'시작하기'}</Button></div><p className="shop-note">매월 자동 결제돼요. 해지는 토스 결제 내역에서 할 수 있어요.</p><h3 className="section-title">이렇게 사용해요</h3><div className="shop-list point-uses"><span>입장<strong>500P</strong></span><span>시간 연장<strong>기본 {defaultDrinkMinutes}분 · 500P</strong></span><span>손님 미리보기<strong>500P</strong></span><span>자리 양보 부탁<strong>수락 시 500P</strong></span></div>
-        <h3 className="section-title">최근 내역 <small className="history-limit">{historyLimit===10?'최근 10건':`${Math.min(historyLimit,ledgerCount)}건`}</small></h3><div className="point-history">{ledger.slice(0,historyLimit).map((item,index)=><div key={item.id}><span className="history-item-label"><strong>{item.label}</strong><small>{formatHistoryDate(item.date || Date.now() - index * 86400000)}</small></span><b className={item.amount>0?'earned':''}>{item.amount>0?'+':''}{item.amount.toLocaleString()} P</b></div>)}</div>{ledgerCount>10&&<div className="history-actions">{historyLimit===10?<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(Math.min(30,ledgerCount))}>전체 내역 보기</Button>:<>{historyLimit>=ledgerCount&&<p className="history-complete">모든 내역을 보고 있어요.</p>}<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(10)}>최근 10건만 보기</Button>{historyLimit<ledgerCount&&historyLimit<100&&<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(v=>Math.min(v+20,ledgerCount,100))}>더 불러오기</Button>}</>}</div>}</>}
-      {sheet==='charge'&&<><h2 id="sheet-title">포인트 충전</h2><div className="point-balance"><Coins size={24}/><strong>{shopPack.points.toLocaleString()} P</strong></div><div className="order-summary"><span>상품 금액<strong>{shopPack.won.toLocaleString()}원</strong></span><span>충전 후 포인트<b>{(wallet.balance+shopPack.points).toLocaleString()} P</b></span></div><p className="sheet-description">결제 후 {shopPack.points.toLocaleString()}P가 충전돼요. 토스에서 결제해요.</p><Button display="block" disabled={busy} onClick={buyPoints}>{busy ? '결제 진행 중…' : '결제하고 충전하기'}</Button><Button display="block" variant="weak" color="dark" onClick={()=>open('shop')}>다른 상품 보기</Button></>}
-      {sheet==='subscription-confirm'&&<><p className="eyebrow">정기 구독</p><h2 id="sheet-title">정기 구독을 시작할까요?</h2><p className="sheet-description">{`매월 ${SUBSCRIPTIONS[0].price.toLocaleString()}원이 자동 결제되고, 입장·연장·미리보기를 제한 없이 이용할 수 있어요.`}</p><div className="actions"><Button color="dark" variant="weak" onClick={()=>setSheet('shop')}>취소</Button><Button size="xlarge" onClick={confirmSubscriptionChange}>구독 시작하기</Button></div></>}
-      {sheet==='subscription-cancel-guide'&&<><p className="eyebrow">정기 구독</p><h2 id="sheet-title">해지는 토스에서 할 수 있어요</h2><p className="sheet-description">토스 결제 내역에서 구독을 해지해 주세요. 해지 후에도 남은 기간은 이용할 수 있어요. 같은 화면에서 자동 결제를 다시 켤 수 있어요.</p><Button size="xlarge" display="block" onClick={()=>setSheet('shop')}>확인</Button></>}
-      {sheet==='notifications'&&<><h2 id="sheet-title">알림</h2>{notifications.length===0?<p className="sheet-description">새로운 알림이 없어요.</p>:<div className="notification-list">{notifications.map(item=><button key={item.id} onClick={()=>openNotification(item)}><Bell size={17}/><span><strong>{item.title}</strong><small>{item.body}</small></span><ArrowRight size={16}/></button>)}</div>}</>}
-      {sheet === 'profile' && <><div className="profile-sheet-content"><div className="sheet-heading-row"><div><p className="eyebrow">내 프로필</p><h2 id="sheet-title">프로필을 설정해 주세요</h2></div></div><p className="sheet-description">사진과 닉네임은 다른 손님에게 보여요.</p><input ref={upload} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto}/><button className="upload" onClick={() => upload.current.click()}>{profile.photo ? <img src={profile.photo} alt="선택한 내 사진"/> : <Camera size={30}/>}<span>{profile.photo ? '사진 바꾸기' : '사진 등록하기'}</span></button>{photoSelectionError ? <p className="photo-note is-error" role="alert">{photoSelectionError}</p> : !SCREEN_PROFILE_PHOTO_ONLY && photoRetryHint ? <p className="photo-retry-note" role="status">{photoRetryHint}</p> : <p className={`photo-note${(SCREEN_PROFILE_PHOTO_ONLY ? screenedProfileReady && photoCheck!=='checking' : profileVerified && photoCheck!=='checking' && !photoDraft) ? ' is-ok' : ''}`}>{photoCheck==='checking' ? '사진을 확인하고 있어요.' : SCREEN_PROFILE_PHOTO_ONLY ? (screenedProfileReady ? '사진을 확인했어요.' : '본인 얼굴이 보이는 사진을 올려 주세요.') : accountPhotoVerified ? (photoDraft ? '얼굴이 보이는 사진을 올려 주세요.' : '얼굴 확인을 완료했어요.') : photoCheck==='ok' ? '촬영으로 얼굴을 확인해 주세요.' : '본인 얼굴 사진을 사용해 주세요.'}</p>}<label className="profile-field"><span>닉네임</span><input value={profile.nickname} maxLength={16} aria-invalid={!!nicknameError} onChange={e=>setProfile(v=>({...v,nickname:e.target.value}))} placeholder="닉네임을 입력해 주세요"/>{nicknameError&&<small className="field-error">{nicknameError}</small>}</label><div className="gender-choice">{[['male','남성'],['female','여성']].map(([value,label]) => <button key={value} aria-pressed={profile.gender === value} className={profile.gender === value ? `selected ${value}` : ''} onClick={() => setProfile(v => ({...v,gender:value}))}>{label}{profile.gender === value && <Check size={17}/>}</button>)}</div>{!SCREEN_PROFILE_PHOTO_ONLY && <p className="profile-save-note">{profileVerified ? '변경한 내용을 저장해 주세요.' : '사진을 저장하려면 얼굴 확인이 필요해요.'}</p>}</div><div className="profile-sheet-footer"><Button size="xlarge" display="block" disabled={busy || !profile.photo || !profile.gender || !!nicknameError || photoCheck==='checking' || (SCREEN_PROFILE_PHOTO_ONLY ? !canSaveProfile : (!profileVerified && photoCheck!=='ok'))} onClick={() => canSaveProfile ? saveProfile() : open('verify-profile')}>{SCREEN_PROFILE_PHOTO_ONLY || profileVerified ? '프로필 저장하기' : '얼굴 확인하기'}</Button></div></>}
-      {!SCREEN_PROFILE_PHOTO_ONLY && sheet === 'verify-profile' && <><p className="eyebrow">본인 얼굴 확인</p><h2 id="sheet-title">실제 얼굴을 촬영해 주세요</h2>{verificationState==='ready' && <FaceCaptureNotice/>}<div className={`camera-preview verification-camera is-${verificationGuide.stage}`}><video ref={cameraVideo} className="camera-video-hidden" muted playsInline disablePictureInPicture controls={false} webkit-playsinline="true" x-webkit-airplay="deny" tabIndex={-1} aria-hidden="true"/><canvas ref={cameraView} className="camera-view" aria-label="본인 얼굴 촬영 화면"/><i className={`camera-guide motion-${verificationGuide.motion || 'none'}`} aria-hidden="true"/><canvas ref={cameraCanvas} hidden/><CameraVerificationStatus guide={verificationGuide} message={verificationMessage} state={verificationState} elapsed={Math.max(0,Math.floor((now-verificationStartedAt)/1000))}/></div><div className="camera-actions">{verificationState==='verified'?<Button size="xlarge" display="block" disabled={!faceConsent||!photoProof||busy} onClick={saveProfile}>프로필 저장하기</Button>:verificationState==='unavailable'?<Button size="xlarge" display="block" onClick={() => { setSheetState(null); setTimeout(() => setSheetState('verify-profile'), 0); }}>권한 다시 요청하기</Button>:verificationState==='ready'?<FaceCaptureConsent retry={verificationGuide.stage==='error'} onCapture={() => {changeFaceConsent(true);captureVerification();}}/>:<Button size="xlarge" display="block" disabled>{verificationState==='checking'?'얼굴 확인 중…':'카메라 준비 중…'}</Button>}{verificationState==='checking'&&<button type="button" className="camera-cancel" onClick={cancelVerification}>검사 중단</button>}</div></>}
+        <h3 ref={subscriptionSection} className="section-title">정기 구독</h3><div className={`subscription-card ${subscriptionCancelAt?'is-canceling':''}`}><div><strong>{paidSubscription?subscriptionCancelAt?'해지됨':'이용 중':`${SUBSCRIPTIONS[0].price.toLocaleString()}원`}</strong><small>{subscriptionCancelAt?`${subscriptionEndLabel()}까지 이용할 수 있어요.`:'입장·연장·미리보기 제한 없이 사용'}</small></div><Button size="small" variant="weak" onClick={requestSubscriptionChange}>{paidSubscription?'해지 방법':'시작하기'}</Button></div><p className="shop-note">매월 자동 결제돼요. 해지는 토스 결제 내역에서 할 수 있어요.</p><h3 className="section-title">이렇게 사용해요</h3><div className="shop-list point-uses"><span>입장<strong>500P</strong></span><span>시간 연장<strong>기본 {defaultDrinkMinutes}분 · 500P</strong></span><span>손님 미리보기<strong>500P</strong></span><span>자리 양보 부탁<strong>수락 시 500P</strong></span></div>
+        <h3 className="section-title">최근 내역 <small className="history-limit">{historyLimit===10?'최근 10건':`${Math.min(historyLimit,ledgerCount)}건`}</small></h3><div className="point-history">{ledger.length===0&&<p className="shop-note point-history-empty">아직 포인트 내역이 없어요.</p>}{ledger.slice(0,historyLimit).map((item,index)=><div key={item.id}><span className="history-item-label"><strong>{item.label}</strong><small>{formatHistoryDate(item.date || Date.now() - index * 86400000)}</small></span><b className={item.amount>0?'earned':''}>{item.amount>0?'+':''}{item.amount.toLocaleString()} P</b></div>)}</div>{ledgerCount>10&&<div className="history-actions">{historyLimit===10?<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(Math.min(30,ledgerCount))}>전체 내역 보기</Button>:<>{historyLimit>=ledgerCount&&<p className="history-complete">모든 내역을 보고 있어요.</p>}<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(10)}>최근 10건만 보기</Button>{historyLimit<ledgerCount&&historyLimit<100&&<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(v=>Math.min(v+20,ledgerCount,100))}>더 불러오기</Button>}</>}</div>}
+        <CouponRegistration history={couponHistory} loading={couponHistoryLoading} historyError={couponHistoryError} onClaim={code=>{track('coupon_submit');return run('coupon-claim',{code});}}/></>}
+      {sheet==='charge'&&<><SheetTitle>포인트 충전</SheetTitle><div className="point-balance"><Coins size={24}/><strong>{shopPack.points.toLocaleString()} P</strong></div><div className="order-summary"><span>상품 금액<strong>{shopPack.won.toLocaleString()}원</strong></span><span>충전 후 포인트<b>{(wallet.balance+shopPack.points).toLocaleString()} P</b></span></div><p className="sheet-description">결제 후 {shopPack.points.toLocaleString()}P가 충전돼요. 토스에서 결제해요.</p><Button display="block" disabled={busy} onClick={buyPoints}>{busy ? '결제 진행 중…' : '결제하고 충전하기'}</Button><Button display="block" variant="weak" color="dark" onClick={()=>open('shop')}>다른 상품 보기</Button></>}
+      {sheet==='subscription-confirm'&&<><p className="eyebrow">정기 구독</p><SheetTitle>정기 구독을 시작할까요?</SheetTitle><p className="sheet-description">{`매월 ${SUBSCRIPTIONS[0].price.toLocaleString()}원이 자동 결제되고, 입장·연장·미리보기를 제한 없이 이용할 수 있어요.`}</p><div className="actions"><Button color="dark" variant="weak" onClick={()=>setSheet('shop')}>취소</Button><Button size="xlarge" onClick={confirmSubscriptionChange}>구독 시작하기</Button></div></>}
+      {sheet==='subscription-cancel-guide'&&<><p className="eyebrow">정기 구독</p><SheetTitle>해지는 토스에서 할 수 있어요</SheetTitle><p className="sheet-description">토스 결제 내역에서 구독을 해지해 주세요. 해지 후에도 남은 기간은 이용할 수 있어요. 같은 화면에서 자동 결제를 다시 켤 수 있어요.</p><Button size="xlarge" display="block" onClick={()=>setSheet('shop')}>확인</Button></>}
+      {sheet==='notifications'&&<><SheetTitle>알림</SheetTitle>{notifications.length===0?<p className="sheet-description">새로운 알림이 없어요.</p>:<div className="notification-list">{notifications.map(item=><button key={item.id} onClick={()=>openNotification(item)}><Bell size={17}/><span><strong>{item.title}</strong><small>{item.body}</small></span><ArrowRight size={16}/></button>)}</div>}</>}
+      {sheet === 'profile' && <><div className="profile-sheet-content"><div className="sheet-heading-row"><div><p className="eyebrow">내 프로필</p><SheetTitle>프로필을 설정해 주세요</SheetTitle></div></div><p className="sheet-description">사진과 닉네임은 다른 손님에게 보여요.</p><input ref={upload} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto}/><button className="upload" onClick={() => upload.current.click()}>{profile.photo ? <img src={profile.photo} alt="선택한 내 사진"/> : <Camera size={30}/>}<span>{profile.photo ? '사진 바꾸기' : '사진 등록하기'}</span></button>{photoSelectionError ? <p className="photo-note is-error" role="alert">{photoSelectionError}</p> : !SCREEN_PROFILE_PHOTO_ONLY && photoRetryHint ? <p className="photo-retry-note" role="status">{photoRetryHint}</p> : <p className={`photo-note${(SCREEN_PROFILE_PHOTO_ONLY ? screenedProfileReady && photoCheck!=='checking' : profileVerified && photoCheck!=='checking' && !photoDraft) ? ' is-ok' : ''}`}>{photoCheck==='checking' ? '사진을 확인하고 있어요.' : SCREEN_PROFILE_PHOTO_ONLY ? (screenedProfileReady ? '사진을 확인했어요.' : '본인 얼굴이 보이는 사진을 올려 주세요.') : accountPhotoVerified ? (photoDraft ? '얼굴이 보이는 사진을 올려 주세요.' : '얼굴 확인을 완료했어요.') : photoCheck==='ok' ? '촬영으로 얼굴을 확인해 주세요.' : '본인 얼굴 사진을 사용해 주세요.'}</p>}<label className="profile-field"><span>닉네임</span><input value={profile.nickname} maxLength={16} aria-invalid={!!nicknameError} onChange={e=>setProfile(v=>({...v,nickname:e.target.value}))} placeholder="닉네임을 입력해 주세요"/>{nicknameError&&<small className="field-error">{nicknameError}</small>}</label><div className="gender-choice">{[['male','남성'],['female','여성']].map(([value,label]) => <button key={value} aria-pressed={profile.gender === value} className={profile.gender === value ? `selected ${value}` : ''} onClick={() => setProfile(v => ({...v,gender:value}))}>{label}{profile.gender === value && <Check size={17}/>}</button>)}</div>{!SCREEN_PROFILE_PHOTO_ONLY && <p className="profile-save-note">{profileVerified ? '변경한 내용을 저장해 주세요.' : '사진을 저장하려면 얼굴 확인이 필요해요.'}</p>}</div><div className="profile-sheet-footer"><Button size="xlarge" display="block" disabled={busy || !profile.photo || !profile.gender || !!nicknameError || photoCheck==='checking' || (SCREEN_PROFILE_PHOTO_ONLY ? !canSaveProfile : (!profileVerified && photoCheck!=='ok'))} onClick={() => canSaveProfile ? saveProfile() : open('verify-profile')}>{SCREEN_PROFILE_PHOTO_ONLY || profileVerified ? '프로필 저장하기' : '얼굴 확인하기'}</Button></div></>}
+      {!SCREEN_PROFILE_PHOTO_ONLY && sheet === 'verify-profile' && <><p className="eyebrow">본인 얼굴 확인</p><SheetTitle>실제 얼굴을 촬영해 주세요</SheetTitle>{verificationState==='ready' && <FaceCaptureNotice/>}<div className={`camera-preview verification-camera is-${verificationGuide.stage}`}><video ref={cameraVideo} className="camera-video-hidden" muted playsInline disablePictureInPicture controls={false} webkit-playsinline="true" x-webkit-airplay="deny" tabIndex={-1} aria-hidden="true"/><canvas ref={cameraView} className="camera-view" aria-label="본인 얼굴 촬영 화면"/><i className={`camera-guide motion-${verificationGuide.motion || 'none'}`} aria-hidden="true"/><canvas ref={cameraCanvas} hidden/><CameraVerificationStatus guide={verificationGuide} message={verificationMessage} state={verificationState} elapsed={Math.max(0,Math.floor((now-verificationStartedAt)/1000))}/></div><div className="camera-actions">{verificationState==='verified'?<Button size="xlarge" display="block" disabled={!faceConsent||!photoProof||busy} onClick={saveProfile}>프로필 저장하기</Button>:verificationState==='unavailable'?<Button size="xlarge" display="block" onClick={() => { setSheetState(null); setTimeout(() => setSheetState('verify-profile'), 0); }}>권한 다시 요청하기</Button>:verificationState==='ready'?<FaceCaptureConsent retry={verificationGuide.stage==='error'} onCapture={() => {changeFaceConsent(true);captureVerification();}}/>:<Button size="xlarge" display="block" disabled>{verificationState==='checking'?'얼굴 확인 중…':'카메라 준비 중…'}</Button>}{verificationState==='checking'&&<button type="button" className="camera-cancel" onClick={cancelVerification}>검사 중단</button>}</div></>}
       {sheet === 'account-transfer'&&<AccountTransferCode info={accountTransfer} now={now} onCopy={copyAccountTransfer} onRenew={createAccountTransfer} busy={busy}/>}
-      {sheet === 'settings' && <><p className="eyebrow">설정</p><h2 id="sheet-title">도움이 필요하신가요?</h2><p className="sheet-description">서비스 이용과 계정을 관리할 수 있어요.</p><div className="settings-group"><span>도움말</span><div className="settings-list"><button onClick={()=>open('support')}>고객센터<ArrowRight size={16}/></button><button onClick={()=>open('inquiry')}>신고·문의<ArrowRight size={16}/></button><button onClick={()=>open('legal')}>약관 및 정책<ArrowRight size={16}/></button>{voiceVersion&&<button disabled={busy} onClick={revokeVoiceConsent}>음성 안전 처리 동의 철회<ArrowRight size={16}/></button>}</div></div><div className="settings-group"><span>알림</span><div className="settings-list"><div className="settings-toggle"><span><strong>빈자리 알림</strong><small>신청한 곳에서 자리가 나면 알려드려요.</small></span><button type="button" role="switch" aria-label="빈자리 알림" aria-checked={waitlistAlerts||waitlist.length>0} className={`alert-switch${waitlistAlerts||waitlist.length>0?' is-on':''}`} onClick={()=>setWaitlistAlertEnabled(!(waitlistAlerts||waitlist.length>0))}><i/></button></div></div></div><div className="settings-group"><span>계정 및 결제</span><div className="settings-list">{ANDROID_ACCOUNT_LINK_VISIBLE&&config?.accountTransferReady&&insideToss()&&<button disabled={busy} onClick={createAccountTransfer}>Android 계정 연결<ArrowRight size={16}/></button>}<button onClick={openSubscriptionManager}>결제·정기 구독 관리<ArrowRight size={16}/></button><button onClick={requestWithdrawal} className="danger-link">회원탈퇴<ArrowRight size={16}/></button></div></div></>}
-      {sheet === 'region-request' && <><p className="eyebrow">지역 추가 요청</p><h2 id="sheet-title">어디에서 만나고 싶나요?</h2><p className="sheet-description">원하는 지역을 골라 주세요.</p>{REGION_REQUEST_GROUPS.map(group=><div className="region-request-section" key={group.title}><span>{group.title}</span><div className="region-request-grid">{group.options.map(item=><button key={item} className={requestedRegion===item?'selected':''} onClick={()=>{setRequestedRegion(item);setShowCustomRegion(false);}}>{item}</button>)}{group.title==='주요 도시'&&<button style={{borderStyle:'dashed',borderWidth:'1.5px',borderColor:'#b7c0cb'}} className={`custom-region-toggle ${showCustomRegion?'selected':''}`} onClick={()=>{setShowCustomRegion(v=>!v);setRequestedRegion('');}}>직접 입력</button>}</div></div>)}{showCustomRegion&&<input className="custom-region-input" value={customRegion} onChange={e=>setCustomRegion(e.target.value)} placeholder="지역명을 입력해 주세요" maxLength={20}/>}<Button display="block" disabled={!requestedRegion && !(showCustomRegion&&customRegion.trim())} onClick={submitRegion}>이 지역 추가 요청하기</Button><p className="digital-note">요청 건수와 우선순위에 따라 지역을 추가해요.</p></>}
-      {sheet === 'legal' && <><p className="eyebrow">약관 및 정책</p><h2 id="sheet-title">혼술바 정책</h2><p className="sheet-description">서비스 이용에 필요한 약관과 정책을 확인할 수 있어요.</p><div className="settings-list">{LEGAL_DOCS.map(([label,href])=><button key={href} onClick={()=>{setLegalSrc(href);open('legal-doc');}}>{label}<ArrowRight size={16}/></button>)}<button onClick={()=>open('music-credits')}>배경음악 출처<ArrowRight size={16}/></button></div></>}
-      {sheet === 'legal-doc' && <><p className="eyebrow">약관 및 정책</p><h2 id="sheet-title">{LEGAL_DOCS.find(([_,href])=>href===legalSrc)?.[0]||'정책'}</h2><iframe className="legal-frame" src={legalSrc} title="약관 문서" referrerPolicy="no-referrer"/><Button display="block" variant="weak" color="dark" onClick={()=>open('legal')}>목록으로</Button></>}
+      {sheet === 'settings' && <><p className="eyebrow">설정</p><SheetTitle>도움이 필요하신가요?</SheetTitle><p className="sheet-description">서비스 이용과 계정을 관리할 수 있어요.</p><div className="settings-group"><span>도움말</span><div className="settings-list"><button onClick={()=>open('support')}>고객센터<ArrowRight size={16}/></button><button onClick={()=>open('inquiry')}>신고·문의<ArrowRight size={16}/></button><button onClick={()=>open('legal')}>약관 및 정책<ArrowRight size={16}/></button>{member&&voiceVersion&&<button disabled={busy} onClick={revokeVoiceConsent}>음성 안전 처리 동의 철회<ArrowRight size={16}/></button>}</div></div><div className="settings-group"><span>알림</span><div className="settings-list"><div className="settings-toggle"><span><strong>빈자리 알림</strong><small>신청한 곳에서 자리가 나면 알려드려요.</small></span><button type="button" role="switch" aria-label="빈자리 알림" aria-checked={waitlistAlerts||waitlist.length>0} className={`alert-switch${waitlistAlerts||waitlist.length>0?' is-on':''}`} onClick={()=>setWaitlistAlertEnabled(!(waitlistAlerts||waitlist.length>0))}><i/></button></div></div></div><div className="settings-group"><span>계정 및 결제</span><div className="settings-list">{ANDROID_ACCOUNT_LINK_VISIBLE&&config?.accountTransferReady&&insideToss()&&<button disabled={busy} onClick={createAccountTransfer}>Android 계정 연결<ArrowRight size={16}/></button>}<button onClick={openSubscriptionManager}>결제·정기 구독 관리<ArrowRight size={16}/></button>{member&&<button onClick={requestWithdrawal} className="danger-link">회원탈퇴<ArrowRight size={16}/></button>}</div></div></>}
+      {sheet === 'region-request' && <><p className="eyebrow">지역 추가 요청</p><SheetTitle>어디에서 만나고 싶나요?</SheetTitle><p className="sheet-description">원하는 지역을 골라 주세요.</p>{REGION_REQUEST_GROUPS.map(group=><div className="region-request-section" key={group.title}><span>{group.title}</span><div className="region-request-grid">{group.options.map(item=><button key={item} className={requestedRegion===item?'selected':''} onClick={()=>{setRequestedRegion(item);setShowCustomRegion(false);}}>{item}</button>)}{group.title==='주요 도시'&&<button style={{borderStyle:'dashed',borderWidth:'1.5px',borderColor:'#b7c0cb'}} className={`custom-region-toggle ${showCustomRegion?'selected':''}`} onClick={()=>{setShowCustomRegion(v=>!v);setRequestedRegion('');}}>직접 입력</button>}</div></div>)}{showCustomRegion&&<input className="custom-region-input" value={customRegion} onChange={e=>setCustomRegion(e.target.value)} placeholder="지역명을 입력해 주세요" maxLength={20}/>}<Button display="block" disabled={!requestedRegion && !(showCustomRegion&&customRegion.trim())} onClick={submitRegion}>이 지역 추가 요청하기</Button><p className="digital-note">요청 건수와 우선순위에 따라 지역을 추가해요.</p></>}
+      {sheet === 'legal' && <><p className="eyebrow">약관 및 정책</p><SheetTitle>혼술바 정책</SheetTitle><p className="sheet-description">서비스 이용에 필요한 약관과 정책을 확인할 수 있어요.</p><div className="settings-list">{LEGAL_DOCS.map(([label,href])=><button key={href} onClick={()=>{setLegalSrc(href);open('legal-doc');}}>{label}<ArrowRight size={16}/></button>)}<button onClick={()=>open('music-credits')}>배경음악 출처<ArrowRight size={16}/></button></div></>}
+      {sheet === 'legal-doc' && <><p className="eyebrow">약관 및 정책</p><SheetTitle>{LEGAL_DOCS.find(([_,href])=>href===legalSrc)?.[0]||'정책'}</SheetTitle><iframe className="legal-frame" src={legalSrc} title="약관 문서" referrerPolicy="no-referrer"/><Button display="block" variant="weak" color="dark" onClick={()=>open('legal')}>목록으로</Button></>}
       {sheet === 'music-credits' && <>
-        <h2 id="sheet-title">배경음악 출처</h2>
+        <SheetTitle>배경음악 출처</SheetTitle>
         <p className="sheet-description">Kevin MacLeod (Incompetech) · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a><br/>음원 형식을 변환했어요.</p>
         <div className="settings-list">{barMusic.map(({title,isrc})=><a key={isrc} href={`https://incompetech.com/music/royalty-free/index.html?isrc=${isrc}`} target="_blank" rel="noreferrer">{title}<ArrowRight size={16}/></a>)}</div>
         <Button display="block" variant="weak" color="dark" onClick={()=>open('legal')}>목록으로</Button>
       </>}
-      {sheet === 'support' && <><p className="eyebrow">고객센터</p><h2 id="sheet-title">무엇을 도와드릴까요?</h2><p className="sheet-description">혼술바 이용 중 궁금한 점을 확인하거나 문의를 남겨 주세요.</p><div className="settings-list"><button onClick={()=>{setOpenFaq(null);open('faq')}}>자주 묻는 질문<ArrowRight size={16}/></button><button onClick={()=>open('inquiry')}>문의 남기기<ArrowRight size={16}/></button></div></>}
-      {sheet === 'faq' && <><p className="eyebrow">자주 묻는 질문</p><h2 id="sheet-title">혼술바 이용 안내</h2><p className="sheet-description">자주 궁금해하는 내용을 모아봤어요.</p><div className="faq-list">{FAQ_ITEMS.map(([question,answer],index)=><div className={`faq-item ${openFaq===index?'open':''}`} key={question}><button onClick={()=>setOpenFaq(openFaq===index?null:index)}><span>{question}</span>{openFaq===index?<ChevronDown size={17}/>:<ArrowRight size={17}/>}</button>{openFaq===index&&<p>{answer}</p>}</div>)}</div><Button display="block" variant="weak" color="dark" onClick={()=>open('inquiry')}>답을 찾지 못했어요 · 문의하기</Button></>}
-      {sheet === 'inquiry' && <><p className="eyebrow">신고·문의</p><h2 id="sheet-title">문의 내용을 남겨 주세요</h2><p className="sheet-description">확인 후 운영팀이 순서대로 답변드릴게요.</p><div className="form-choice">{['결제·구독 문의','이용 방법 문의','서비스 신고','기타 문의'].map(item=><button key={item} className={inquiryType===item?'selected':''} onClick={()=>setInquiryType(item)}>{item}</button>)}</div><textarea className="support-textarea" value={inquiryMessage} onChange={e=>setInquiryMessage(e.target.value)} placeholder={inquiryType==='서비스 신고'?'신고할 내용을 자세히 입력해 주세요.':'문의 내용을 입력해 주세요.'} maxLength={500}/><div className="form-footer"><span>{inquiryMessage.length}/500</span><Button size="large" disabled={!inquiryMessage.trim()} onClick={submitInquiry}>{inquiryType==='서비스 신고'?'신고 접수하기':'문의 접수하기'}</Button></div></>}
-      {sheet === 'inquiry-detail' && selectedInquiry && <><p className="eyebrow">문의 답변</p><h2 id="sheet-title">운영팀 답변</h2><div className="inquiry-message"><small>{selectedInquiry.type}</small><p>{selectedInquiry.message}</p></div><div className="inquiry-answer"><strong>운영팀</strong><p>{selectedInquiry.answer || '확인 중이에요. 답변은 알림으로 알려드려요.'}</p></div><Button display="block" variant="weak" color="dark" onClick={()=>open('inquiry')}>문의 남기기</Button></>}
+      {sheet === 'support' && <><p className="eyebrow">고객센터</p><SheetTitle>무엇을 도와드릴까요?</SheetTitle><p className="sheet-description">혼술바 이용 중 궁금한 점을 확인하거나 문의를 남겨 주세요.</p><div className="settings-list"><button onClick={()=>{setOpenFaq(null);open('faq')}}>자주 묻는 질문<ArrowRight size={16}/></button><button onClick={()=>open('inquiry')}>문의 남기기<ArrowRight size={16}/></button></div></>}
+      {sheet === 'faq' && <><p className="eyebrow">자주 묻는 질문</p><SheetTitle>혼술바 이용 안내</SheetTitle><p className="sheet-description">자주 궁금해하는 내용을 모아봤어요.</p><div className="faq-list">{FAQ_ITEMS.map(([question,answer],index)=><div className={`faq-item ${openFaq===index?'open':''}`} key={question}><button onClick={()=>setOpenFaq(openFaq===index?null:index)}><span>{question}</span>{openFaq===index?<ChevronDown size={17}/>:<ArrowRight size={17}/>}</button>{openFaq===index&&<p>{answer}</p>}</div>)}</div><Button display="block" variant="weak" color="dark" onClick={()=>open('inquiry')}>답을 찾지 못했어요 · 문의하기</Button></>}
+      {sheet === 'inquiry' && <><p className="eyebrow">신고·문의</p><SheetTitle>문의 내용을 남겨 주세요</SheetTitle><p className="sheet-description">확인 후 운영팀이 순서대로 답변드릴게요.</p><div className="form-choice">{['결제·구독 문의','이용 방법 문의','서비스 신고','기타 문의'].map(item=><button key={item} className={inquiryType===item?'selected':''} onClick={()=>setInquiryType(item)}>{item}</button>)}</div><textarea className="support-textarea" value={inquiryMessage} onChange={e=>setInquiryMessage(e.target.value)} placeholder={inquiryType==='서비스 신고'?'신고할 내용을 자세히 입력해 주세요.':'문의 내용을 입력해 주세요.'} maxLength={500}/><div className="form-footer"><span>{inquiryMessage.length}/500</span><Button size="large" disabled={!inquiryMessage.trim()} onClick={submitInquiry}>{inquiryType==='서비스 신고'?'신고 접수하기':'문의 접수하기'}</Button></div></>}
+      {sheet === 'inquiry-detail' && selectedInquiry && <><p className="eyebrow">문의 답변</p><SheetTitle>운영팀 답변</SheetTitle><div className="inquiry-message"><small>{selectedInquiry.type}</small><p>{selectedInquiry.message}</p></div><div className="inquiry-answer"><strong>운영팀</strong><p>{selectedInquiry.answer || '확인 중이에요. 답변은 알림으로 알려드려요.'}</p></div><Button display="block" variant="weak" color="dark" onClick={()=>open('inquiry')}>문의 남기기</Button></>}
       {(sheet === 'withdraw-subscription' || (sheet === 'withdraw' && mustCancelSubscription)) && <>
         <p className="eyebrow">회원탈퇴</p>
-        <h2 id="sheet-title">구독을 먼저 해지해 주세요</h2>
+        <SheetTitle>구독을 먼저 해지해 주세요</SheetTitle>
         <p className="sheet-description">해지한 뒤 혼술바 설정에서 다시 탈퇴할 수 있어요.</p>
         <Button size="xlarge" display="block" onClick={openCancellationFaq}>FAQ에서 해지 방법 보기</Button>
       </>}
       {sheet === 'withdraw' && !mustCancelSubscription && <>
         <p className="eyebrow">회원탈퇴</p>
-        <h2 id="sheet-title">정말 탈퇴할까요?</h2>
+        <SheetTitle>정말 탈퇴할까요?</SheetTitle>
         <p className="sheet-description">탈퇴하면 프로필·이용 기록을 복구할 수 없어요.</p>
         <div className="actions">
           <Button color="dark" variant="weak" onClick={closeSheet}>취소</Button>
           <Button size="xlarge" disabled={busy} onClick={withdraw}>탈퇴하기</Button>
         </div>
       </>}
-      {sheet === 'move' && <><h2 id="sheet-title">옆자리 분께 인사하고 갈까요?</h2><p className="sheet-description">가볍게 인사를 건네고 자리를 옮겨요.</p><div className="actions"><Button color="dark" variant="weak" onClick={() => setSheet(null)}>머무르기</Button><Button size="xlarge" onClick={() => commitMove(pendingSeat)}>자리 옮기기</Button></div></>}
+      {sheet === 'move' && <><SheetTitle>옆자리 분께 인사하고 갈까요?</SheetTitle><p className="sheet-description">가볍게 인사를 건네고 자리를 옮겨요.</p><div className="actions"><Button color="dark" variant="weak" onClick={() => setSheet(null)}>머무르기</Button><Button size="xlarge" onClick={() => commitMove(pendingSeat)}>자리 옮기기</Button></div></>}
       {sheet === 'guest' && selectedGuest && <><div className="guest-photo">{!reportedIds.has(selectedGuest.id) && selectedGuest.photo ? <>
           <button type="button" className="guest-photo-trigger" aria-label="프로필 사진 크게 보기"
             aria-haspopup="dialog" onClick={() => guestPhotoDialog.current.showModal()}>
@@ -2198,17 +2267,17 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
               </button>
             </div>
           </dialog>
-        </> : <UserRound size={32} aria-hidden="true"/>}<Glass id={selectedGuest.drinkId}/></div><h2 id="sheet-title">{selectedGuest.nickname || '혼술 친구'}</h2><p className="guest-meta"><span>{DRINKS.find(d => d.id === selectedGuest.drinkId)?.name} 마시는 중</span><span aria-hidden="true">·</span><span>{partners[selectedGuest.id]&&partners[selectedGuest.id]!=='me'?'옆자리와 대화 중':mutedGuests.includes(selectedGuest.id)?(reportedIds.has(selectedGuest.id)?'이용자 보호로 연결되지 않아요':'음소거되어 들리지 않아요'):guests.find(guest=>guest.id===selectedGuest.id)?.mic===false&&!mesh.talking.includes(selectedGuest.id)?'마이크가 꺼져 있어요':`내 자리에서 ${Math.round((focusGains[selectedGuest.id] || 0)*100)}%로 들려요`}</span></p>
+        </> : <UserRound size={32} aria-hidden="true"/>}<Glass id={selectedGuest.drinkId}/></div><SheetTitle>{selectedGuest.nickname || '혼술 친구'}</SheetTitle><p className="guest-meta"><span>{DRINKS.find(d => d.id === selectedGuest.drinkId)?.name} 마시는 중</span><span aria-hidden="true">·</span><span>{partners[selectedGuest.id]&&partners[selectedGuest.id]!=='me'?'옆자리와 대화 중':mutedGuests.includes(selectedGuest.id)?(reportedIds.has(selectedGuest.id)?'이용자 보호로 연결되지 않아요':'음소거되어 들리지 않아요'):guests.find(guest=>guest.id===selectedGuest.id)?.mic===false&&!mesh.talking.includes(selectedGuest.id)?'마이크가 꺼져 있어요':`내 자리에서 ${Math.round((focusGains[selectedGuest.id] || 0)*100)}%로 들려요`}</span></p>
         {partners[selectedGuest.id]&&partners[selectedGuest.id]!=='me'?<div className="guest-focus-panel"><MessageCircleMore size={18}/><p>지금 1:1로 대화하고 있어요.<br/>다른 사람에게는 목소리가 들리지 않아요.</p><Button size="large" variant="weak" disabled={waveSent.includes(selectedGuest.id)} onClick={()=>sendWave(selectedGuest)}>{waveSent.includes(selectedGuest.id)?'인사를 남겼어요':'손 흔들기'}</Button></div>:activeFocus===selectedGuest.id?<Button display="block" variant="weak" onClick={()=>{endFocus();setSheet(null);}}>전체 대화로 돌아가기</Button>:<div className="guest-focus-panel"><Button size="large" display="block" disabled={!adjacent(seat,selectedGuest.seat)||!!activeFocus||!!focusRequest||mutedGuests.includes(selectedGuest.id)||seconds===0} onClick={()=>requestFocus(selectedGuest)}>이 옆자리와만 대화하기</Button><p>{!adjacent(seat,selectedGuest.seat)?'바로 옆에 앉아 있을 때 이용할 수 있어요.':'수락하면 둘만 들리고, 자리를 옮기면 전체 대화로 돌아가요.'}</p></div>}
         {!reportedIds.has(selectedGuest.id) && <Button className="guest-seat-request" size="large" display="block"
           disabled={!!outgoingGift} onClick={() => {setSelection('highball'); open('gift-send');}}>
           <Wine size={17} aria-hidden="true"/>한 잔 보내기
         </Button>}
         <Button className="guest-seat-request" size="large" variant="weak" color="dark" display="block" disabled={!!outgoing || wallet.balance < 500 || reportedIds.has(selectedGuest.id)} onClick={() => open('seat-request')}><ArrowLeftRight size={17}/>이 자리 부탁하기 · 500P</Button><p className="footnote">상대가 수락하면 서로 자리를 바꿔요.</p><div className="guest-actions"><button onClick={() => {if(reportedIds.has(selectedGuest.id)) return; if(activeFocus===selectedGuest.id) endFocus();setMutedGuests(v => v.includes(selectedGuest.id) ? v.filter(id => id !== selectedGuest.id) : [...v,selectedGuest.id]);setSheet(null);}}><VolumeX size={15}/>{reportedIds.has(selectedGuest.id) ? '이용자 보호로 연결 제한됨' : mutedGuests.includes(selectedGuest.id) ? '음소거 해제' : selectedGuest.seat===11 ? '사장 음소거' : '음소거'}</button><button disabled={reportedIds.has(selectedGuest.id)} onClick={async()=>{try{await run('block',{targetId:selectedGuest.id});setMutedGuests(ids => [...new Set([...ids, selectedGuest.id])]);setSheet(null);setToast('차단했어요.');}catch(error){fail(error);}}}>차단</button><button onClick={() => open('report')}><Flag size={15}/>신고</button></div></>}
-      {sheet === 'voice-consent' && <><h2 id="sheet-title">안전한 음성 대화를 위한 안내</h2><p className="sheet-description">{config?.fullVoiceReady ? '들리는 대화 음성을 신고 대응을 위해 암호화해 24시간 보관해요. 신고에 첨부하면 최대 7일간 보관해요.' : '대화 중 들리는 상대 음성을 최근 최대 20초까지 기기에 임시 보관해요. 퇴장하면 지워지고 신고할 때 선택해 제출할 수 있어요.'}</p><p className="sheet-description">제출된 음성은 암호화해 최대 7일 보관하고 권한 있는 운영자만 신고 조사에 사용해요. 광고·AI 학습에는 사용하지 않아요. 상대도 신고 시 내 음성을 제출할 수 있어요. 동의하지 않아도 로비·고객센터는 이용할 수 있어요.</p><label className="sheet-description"><input type="checkbox" checked={voiceConsentChecked} onChange={e=>setVoiceConsentChecked(e.target.checked)}/> 음성의 임시 보관과 신고 시 제출·운영자 검토에 동의해요. (음성 입장 필수)</label><Button display="block" disabled={!voiceConsentChecked||busy} onClick={agreeVoice}>동의하고 계속하기</Button><Button display="block" variant="weak" disabled={busy} onClick={()=>{setPendingEntry(null);setSheet(null);if(screen==='bar')run('leave').catch(fail);}}>나중에 할게요</Button></>}
-      {sheet === 'report' && <><p className="eyebrow">신고하기</p><h2 id="sheet-title">어떤 일이 있었나요?</h2><p className="sheet-description">상황 설명과 이용 기록을 확인해요. 신고만으로 위반이 확정되지는 않아요.</p>{config?.fullVoiceReady ? <label className="sheet-description"><input type="checkbox" checked={attachVoice} onChange={e=>setAttachVoice(e.target.checked)}/> 보관 중인 이 방문의 음성을 신고에 첨부해요.</label> : reportAudio ? <label className="sheet-description"><input type="checkbox" checked={attachVoice} onChange={e=>setAttachVoice(e.target.checked)}/> 상대 음성 최근 {Math.ceil(reportAudio.seconds)}초를 증거로 제출해요. 운영자 검토용으로 최대 7일 보관해요.</label> : null}<div className="form-choice report-choice">{['미성년자 이용 의심','조건만남·성매매·성적 착취','성희롱·협박·스토킹','사진 도용·허위 프로필','욕설·불쾌한 발언','광고·금전 요구','기타'].map(reason=><button key={reason} className={reportReason===reason?'selected':''} onClick={()=>setReportReason(reason)}>{reason}</button>)}</div><textarea className="support-textarea" value={reportMessage} onChange={e=>setReportMessage(e.target.value)} placeholder="기억나는 말·상황을 적어 주세요. (선택)" maxLength={500}/><div className="form-footer"><span>{reportMessage.length}/500</span><Button size="large" disabled={!reportReason || busy} onClick={submitReport}>신고 접수하기</Button></div></>}
-      {sheet === 'rejoin' && entryRoom && <><p className="eyebrow">{entryRoom.region} {entryRoom.number}호점</p><h2 id="sheet-title">남은 시간으로 다시 입장할까요?</h2><p className="sheet-description">이전에 쓰던 이용시간으로 들어가요. 음료를 다시 고르지 않아도 돼요.</p><div className="actions"><Button color="dark" variant="weak" onClick={() => setSheet(null)}>나중에</Button><Button size="xlarge" onClick={() => rejoinRoom(entryRoom)}>다시 입장하기</Button></div></>}
-      {sheet === 'leave' && <><DoorOpen size={28}/><h2 id="sheet-title">오늘은 여기까지 할까요?</h2><p className="sheet-description">{visit?.departureCredit > 0
+      {sheet === 'voice-consent' && <><SheetTitle>안전한 음성 대화를 위한 안내</SheetTitle><p className="sheet-description">{config?.fullVoiceReady ? '들리는 대화 음성을 신고 대응을 위해 암호화해 24시간 보관해요. 신고에 첨부하면 최대 7일간 보관해요.' : '대화 중 들리는 상대 음성을 최근 최대 20초까지 기기에 임시 보관해요. 퇴장하면 지워지고 신고할 때 선택해 제출할 수 있어요.'}</p><p className="sheet-description">제출된 음성은 암호화해 최대 7일 보관하고 권한 있는 운영자만 신고 조사에 사용해요. 광고·AI 학습에는 사용하지 않아요. 상대도 신고 시 내 음성을 제출할 수 있어요. 동의하지 않아도 로비·고객센터는 이용할 수 있어요.</p><label className="sheet-description"><input type="checkbox" checked={voiceConsentChecked} onChange={e=>setVoiceConsentChecked(e.target.checked)}/> 음성의 임시 보관과 신고 시 제출·운영자 검토에 동의해요. (음성 입장 필수)</label><Button display="block" disabled={!voiceConsentChecked||busy} onClick={agreeVoice}>동의하고 계속하기</Button><Button display="block" variant="weak" disabled={busy} onClick={()=>{setPendingEntry(null);setSheet(null);if(screen==='bar')run('leave').catch(fail);}}>나중에 할게요</Button></>}
+      {sheet === 'report' && <><p className="eyebrow">신고하기</p><SheetTitle>어떤 일이 있었나요?</SheetTitle><p className="sheet-description">상황 설명과 이용 기록을 확인해요. 신고만으로 위반이 확정되지는 않아요.</p>{config?.fullVoiceReady ? <label className="sheet-description"><input type="checkbox" checked={attachVoice} onChange={e=>setAttachVoice(e.target.checked)}/> 보관 중인 이 방문의 음성을 신고에 첨부해요.</label> : reportAudio ? <label className="sheet-description"><input type="checkbox" checked={attachVoice} onChange={e=>setAttachVoice(e.target.checked)}/> 상대 음성 최근 {Math.ceil(reportAudio.seconds)}초를 증거로 제출해요. 운영자 검토용으로 최대 7일 보관해요.</label> : null}<div className="form-choice report-choice">{['미성년자 이용 의심','조건만남·성매매·성적 착취','성희롱·협박·스토킹','사진 도용·허위 프로필','욕설·불쾌한 발언','광고·금전 요구','기타'].map(reason=><button key={reason} className={reportReason===reason?'selected':''} onClick={()=>setReportReason(reason)}>{reason}</button>)}</div><textarea className="support-textarea" value={reportMessage} onChange={e=>setReportMessage(e.target.value)} placeholder="기억나는 말·상황을 적어 주세요. (선택)" maxLength={500}/><div className="form-footer"><span>{reportMessage.length}/500</span><Button size="large" disabled={!reportReason || busy} onClick={submitReport}>신고 접수하기</Button></div></>}
+      {sheet === 'rejoin' && entryRoom && <><p className="eyebrow">{entryRoom.region} {entryRoom.number}호점</p><SheetTitle>남은 시간으로 다시 입장할까요?</SheetTitle><p className="sheet-description">이전에 쓰던 이용시간으로 들어가요. 음료를 다시 고르지 않아도 돼요.</p><div className="actions"><Button color="dark" variant="weak" onClick={() => setSheet(null)}>나중에</Button><Button size="xlarge" onClick={() => rejoinRoom(entryRoom)}>다시 입장하기</Button></div></>}
+      {sheet === 'leave' && <><DoorOpen size={28}/><SheetTitle>오늘은 여기까지 할까요?</SheetTitle><p className="sheet-description">{visit?.departureCredit > 0
         ? `${visit.departureMetGuest === false ? '이번 방문에서는 다른 손님을 만나지 않았어요. ' : ''}지금 나가면 ${visit.departureOrderCredit > 0 ? '입장과 추가 주문에' : '입장에'} 쓴 ${visit.departureCredit.toLocaleString()}P를 돌려드리고, 남은 이용시간은 종료돼요.`
         : '바에서 나간 뒤에도 남은 이용시간은 계속 줄어들어요. 자리가 있으면 남은 시간 안에 같은 곳에 다시 들어갈 수 있어요.'}</p><div className="actions"><Button color="dark" variant="weak" onClick={() => setSheet(null)}>더 머무르기</Button><Button size="xlarge" onClick={leave}>바 나가기</Button></div></>}
       {error && <p className="error" role="alert">{error}</p>}
