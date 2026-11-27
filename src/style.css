@@ -599,3 +599,5 @@ html.in-toss .ait-gnb-fill:has(+ .app.lobby-active),
 .ui-sheet-header>.icon-button { flex-shrink:0; width:32px; height:32px; }
 .ui-bottom-sheet>.sheet { padding-top:4px; }
 .profile-sheet-content { padding-top:4px; }
+
+.wallet-balance-title { margin:4px 0 0; }
