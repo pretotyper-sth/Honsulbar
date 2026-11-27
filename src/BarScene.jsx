@@ -271,7 +271,9 @@ export function BarScene({ view, seat, memberId, gender, facing, partners, drink
         reaction.style.setProperty('--portrait-size', `${diameter}px`);
         reaction.style.setProperty('--spot-x', `${point.left}px`);
         reaction.style.setProperty('--spot-y', `${point.top}px`);
-        marker.style.zIndex = Math.max(1, Math.floor(1000 - point.depth * 35));
+        // Keep profile badges above empty-seat controls, including while seats move.
+        marker.style.zIndex = (i === seat ? 2000 : guests.some(guest => guest.seat === i) ? 1000 : 0)
+          + Math.max(1, Math.floor(1000 - point.depth * 35));
       });
       if (moves.current.size || turning || now-lampMotion.current.startedAt<LAMP_SLIDE_MS || (!reduceMotion && liveGames.some(game=>game.phase!=='revealed' && Date.now()+clockOffset.current<game.startedAt+SHELL_SHUFFLE_MS))) redraw();
       else if (animateDecor) ambientTimer = window.setTimeout(redraw, AMBIENT_FRAME_MS);

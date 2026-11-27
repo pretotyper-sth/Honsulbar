@@ -2013,7 +2013,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     {screen === 'lobby' ? <section className="lobby quick-home-preview">
       {quickWaiting ? <>
         <div className="quick-home-hero quick-result-hero" role="status">
-          <div className="app-spinner quick-wait-spinner" aria-hidden="true"/>
+          <div className="quick-hero-visual" aria-hidden="true"><div className="app-spinner quick-wait-spinner"/></div>
           <h1>대화할 자리를 찾고 있어요</h1>
           <p>입장 가능한 혼술바가 생기면 알려드려요.</p>
         </div>
@@ -2048,7 +2048,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
           <Button color="dark" variant="weak" display="block" onClick={cancelQuickSearch}>홈으로</Button>
         </div>
       </> : <>
-        <div className="quick-home-hero"><img src="/honsulbar-logo.png" alt=""/><h1>마음 가는 곳에서 잠시 머물러요</h1><p>선호 지역에서 대화할 자리를 먼저 찾아요.</p></div>
+        <div className="quick-home-hero"><div className="quick-hero-visual"><img src="/honsulbar-logo.png" alt=""/></div><h1>마음 가는 곳에서 잠시 머물러요</h1><p>선호 지역에서 대화할 자리를 먼저 찾아요.</p></div>
         {barOperations.lobbyNotice && <p className="quick-home-card" style={{overflowWrap:'anywhere'}}>{barOperations.lobbyNotice}</p>}
         <div className="quick-home-card"><strong>선호 지역</strong><Button size="small" variant="weak" onClick={()=>open('quick-region')}>{region}<ChevronDown size={16}/></Button></div>
         {returnRoom && <div className="quick-home-card leftover-card">

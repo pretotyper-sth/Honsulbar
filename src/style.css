@@ -558,12 +558,13 @@ h1 { font-size:26px; line-height:1.4; font-weight:700; letter-spacing:-.8px; mar
 .quick-safety-rules .sheet-description{padding:10px 12px;margin-bottom:8px;background:#f2f6fc;border-radius:12px}
 .quick-safety-rules{margin-bottom:12px}
 .quick-safety-rules strong{color:#191f28}
-.quick-result-hero{padding-top:40px;word-break:keep-all}
+.quick-result-hero{word-break:keep-all}
 .quick-results-list { display:grid; gap:12px; margin:14px 0 20px; }
 .quick-result-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0 16px 14px; }
 .quick-result-actions button { white-space:normal; }
 
-.quick-wait-spinner{margin:0 auto 16px}
+.quick-hero-visual{height:88px;display:grid;place-items:center;margin-bottom:4px}
+.quick-wait-spinner{margin:0}
 @media(prefers-reduced-motion:reduce){.quick-wait-spinner{animation:none}}
 
 .quick-region-options{display:flex;flex-direction:column;margin-top:12px}
