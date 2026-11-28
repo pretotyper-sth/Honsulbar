@@ -89,7 +89,13 @@ export default async function handler(req,res) {
    if(!info.name||!decryptField(info.name).trim())throw new AppError('이름 정보 제공에 동의한 뒤 다시 로그인해 주세요.',403);
    const contactBlockingEnabled=await contactsEnabled().catch(()=>false);
    const contactPhoneHash=contactBlockingEnabled?(info.phone?contactHash(decryptField(info.phone)):null):null;
-   if(contactBlockingEnabled&&!contactPhoneHash)throw new AppError('지인 차단을 위해 전화번호 제공에 동의한 뒤 다시 로그인해 주세요.',403);
+   if(contactBlockingEnabled&&!contactPhoneHash){
+    if(body.refreshConsent===true){
+     await toss('/api-partner/v1/apps-in-toss/user/oauth2/access/remove-by-user-key',{userKey:info.userKey});
+     return res.json({consentRefreshRequired:true});
+    }
+    throw new AppError('전화번호 동의 정보를 갱신하지 못했어요. 잠시 후 다시 로그인해 주세요.',409);
+   }
    const identity=identityKey(String(info.userKey));
    const [restriction]=await database(`hb_restrictions?identity_key=eq.${identity}&blocked_until=gt.${encodeURIComponent(new Date().toISOString())}&delete_after=gt.${encodeURIComponent(new Date().toISOString())}&select=identity_key&limit=1`);
    if(restriction)throw new AppError('이용이 제한된 계정이에요.',403);

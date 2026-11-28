@@ -108,18 +108,22 @@ export async function login(config, accountTransferCode) {
   if (import.meta.env.VITE_QUICK_SEARCH_QA === '1') return (await call('login')).state;
   let result;
   if (insideToss()) {
-    let authorizationCode, referrer;
-    try {
-      const granted = await appLogin();
-      authorizationCode = granted?.authorizationCode;
-      referrer = granted?.referrer;
-    } catch (error) {
-      const message = String(error?.message || error?.code || '');
-      if (/cancel|canceled|CANCELED|USER_DECLINED|거부/i.test(message)) throw new ApiError('로그인을 취소했어요. 다시 시작해 주세요.', 400);
-      throw new ApiError('로그인을 완료하지 못했어요. 다시 시도해 주세요.', 400);
+    for(let attempt=0;attempt<2;attempt++) {
+      let authorizationCode, referrer;
+      try {
+        const granted = await appLogin();
+        authorizationCode = granted?.authorizationCode;
+        referrer = granted?.referrer;
+      } catch (error) {
+        const message = String(error?.message || error?.code || '');
+        if (/cancel|canceled|CANCELED|USER_DECLINED|LOGIN_CODE_NOT_EXIST|거부/i.test(message)) throw new ApiError('로그인을 취소했어요. 다시 시작해 주세요.', 400);
+        throw new ApiError('로그인을 완료하지 못했어요. 다시 시도해 주세요.', 400);
+      }
+      if (!authorizationCode) throw new ApiError('로그인 정보를 받아오지 못했어요. 다시 시도해 주세요.', 400);
+      result = await request({ action: 'login', analytics:ublContext(), authorizationCode, referrer: referrer || 'DEFAULT', refreshConsent:attempt===0,...(accountTransferCode?{accountTransferCode}:{}) });
+      if(!result.consentRefreshRequired)break;
+      if(attempt===1)throw new ApiError('동의 정보를 갱신하지 못했어요. 잠시 후 다시 로그인해 주세요.',409);
     }
-    if (!authorizationCode) throw new ApiError('로그인 정보를 받아오지 못했어요. 다시 시도해 주세요.', 400);
-    result = await request({ action: 'login', analytics:ublContext(), authorizationCode, referrer: referrer || 'DEFAULT',...(accountTransferCode?{accountTransferCode}:{}) });
   } else if (config?.devLogin || webPreviewToken()) {
     let key = null;
     try { key = localStorage.getItem(DEV_KEY); } catch {}

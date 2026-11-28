@@ -27,3 +27,22 @@ test('the native login SDK supplies the authorization code; local mock credentia
  vm.createContext(env);vm.runInContext(source,env);const state=await env.login({devLogin:true});
  assert.equal(calls[0],'sdk');assert.equal(calls[1].action,'login');assert.equal(calls[1].authorizationCode,'toss-native-code');assert.equal(session,'verified-session');assert.equal(state.member.id,'member');
 });
+
+function nativeFixture(responses,{cancelSecond=false}={}){
+ const api=readFileSync(new URL('../src/api.js',import.meta.url),'utf8');
+ const source=api.slice(api.indexOf('export async function login('),api.indexOf('export async function logout(')).replace('export async','async').replaceAll('import.meta.env.VITE_QUICK_SEARCH_QA','qa');
+ const calls=[];let opens=0,session;
+ const env={qa:'0',insideToss:()=>true,appLogin:async()=>{opens++;if(cancelSecond&&opens===2)throw new Error('LOGIN_CODE_NOT_EXIST');return {authorizationCode:`native-code-${opens}`,referrer:'DEFAULT'};},ublContext:()=>({}),request:async payload=>{calls.push(payload);return responses[calls.length-1];},setToken:value=>session=value,ApiError:Error};
+ vm.createContext(env);vm.runInContext(source,env);return {env,calls,get opens(){return opens;},get session(){return session;}};
+}
+test('an old provider consent automatically opens the real consent screen again and resumes login',async()=>{
+ const f=nativeFixture([{consentRefreshRequired:true},{token:'renewed-session',state:{member:{id:'existing-member'}}}]);
+ const state=await f.env.login({});assert.equal(f.opens,2);assert.equal(state.member.id,'existing-member');assert.equal(f.session,'renewed-session');
+ assert.deepEqual(f.calls.map(c=>c.authorizationCode),['native-code-1','native-code-2']);assert.deepEqual(f.calls.map(c=>c.refreshConsent),[true,false]);
+});
+test('failed or canceled re-consent cannot issue an app session or repeatedly request consent',async()=>{
+ const repeated=nativeFixture([{consentRefreshRequired:true},{consentRefreshRequired:true}]);
+ await assert.rejects(repeated.env.login({}),/갱신/);assert.equal(repeated.opens,2);assert.equal(repeated.session,undefined);
+ const canceled=nativeFixture([{consentRefreshRequired:true}],{cancelSecond:true});
+ await assert.rejects(canceled.env.login({}),/취소/);assert.equal(canceled.opens,2);assert.equal(canceled.calls.length,1);assert.equal(canceled.session,undefined);
+});

@@ -31,3 +31,19 @@ test('verified Toss phone is required when contact blocking is active; client nu
  const missing=fixture({userKey:'123456',birthday:'19900101',name:'시험 이름'});missing.env.contactsEnabled=async()=>true;
  await assert.rejects(missing.env.execute(),/전화번호/);assert.equal(missing.writes.length,0);
 });
+
+test('a legacy Toss consent is renewed before creating an app session, without deleting app data',async()=>{
+ const {env,writes}=fixture({userKey:'123456',birthday:'19900101',name:'시험 이름'});
+ env.contactsEnabled=async()=>true;env.body.refreshConsent=true;
+ const calls=[];env.toss=async(path,body)=>{calls.push({path,body});return path.endsWith('login-me')?{userKey:'123456',birthday:'19900101',name:'시험 이름'}:{accessToken:'verified-token'};};
+ env.res={json:value=>value};env.rpc=async()=>{throw new Error('app accounts must remain untouched during consent renewal');};
+ env.startSession=async()=>{throw new Error('no app session before verified phone consent');};
+ const result=await env.execute();assert.equal(result.consentRefreshRequired,true);
+ assert.equal(calls.length,3);assert.equal(calls[2].path,'/api-partner/v1/apps-in-toss/user/oauth2/access/remove-by-user-key');
+ assert.equal(calls[2].body.userKey,'123456');assert.equal(writes.length,0);
+});
+test('an unsuccessful renewal never loops or revokes consent a second time',async()=>{
+ const {env}=fixture({userKey:'123456',birthday:'19900101',name:'시험 이름'});env.contactsEnabled=async()=>true;env.body.refreshConsent=false;
+ let revokes=0;const original=env.toss;env.toss=async(path,...args)=>{if(path.includes('remove-by'))revokes++;return original(path,...args);};
+ await assert.rejects(env.execute(),/전화번호/);assert.equal(revokes,0);
+});
