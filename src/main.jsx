@@ -355,7 +355,12 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       return value;
     });
   }
-  function requestLogin(intent){setLoginIntent(intent);setError('');open('login');}
+  function requestLogin(intent){
+    if(busy)return;
+    setLoginIntent(intent);setError('');
+    if(import.meta.env.DEV&&!insideToss()&&config?.devLogin){open('login');return;}
+    completeLogin();
+  }
   function open(value) {
     if(!hasSession()&&sheetNeedsLogin(value)){requestLogin({kind:'sheet',sheet:value});return;}
     setError('');
@@ -793,8 +798,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   };
   useEffect(() => subscribeMiniappBack({
     window, graniteEvent, insideToss: insideToss(), onBack: () => backHandler.current(),
-    interceptNative: !!sheet || screen === 'bar',
-  }), [!!sheet, screen === 'bar']);
+  }), []);
   useEffect(() => {
     if (!insideToss() || typeof NavigationBar?.setOptions !== 'function') return;
     NavigationBar.setOptions(navigationBarOptions(screen === 'bar')).catch(() => {});
@@ -1123,10 +1127,10 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   async function completeLogin() {
     if(busy)return;track('login_start');setBusy(true);setError('');
     try{
-      const state=await login(config||await getConfig(),connectAndroid?transferCode.trim():undefined);
+      const state=await login(config||(insideToss()?{}:await getConfig()),connectAndroid?transferCode.trim():undefined);
       appliedSequence.current=++sequence.current;stateHandler.current(state,true);
       setSheet(null);restorePendingOrders();
-    }catch(e){track('login_error');setError(e.message||'로그인하지 못했어요. 다시 시도해 주세요.');}
+    }catch(e){track('login_error');const message=e.message||'로그인하지 못했어요. 다시 시도해 주세요.';if(insideToss()||!import.meta.env.DEV)setToast(message);else setError(message);}
     finally{setBusy(false);}
   }
   useEffect(()=>{
@@ -2139,8 +2143,8 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       {screen === 'bar' && voiceVersion && hasVoiceConsent && <p className="voice-safety-notice">{config?.fullVoiceReady ? '신고 보호 · 들리는 대화 음성 보관 중' : '신고 보호 · 최근 20초 기기 임시 보관 · 신고 시 선택 제출'}</p>}
       <BottomSheet open={!!sheet} onClose={closeSheet} ariaLabelledBy="sheet-title" className={`app-bottom-sheet${sheet === 'profile' ? ' profile-bottom-sheet' : ''}${sheet === 'welcome-intro' ? ' welcome-bottom-sheet' : ''}${screen === 'bar' && BAR_SHEETS.has(sheet) ? ' bar-bottom-sheet' : ''}`}>
       <div key={sheet} className={`sheet sheet-compact ${sheet === 'welcome-intro' ? 'sheet-welcome' : ''} ${sheet === 'guest' ? 'sheet-guest' : ''} ${sheet === 'profile' ? 'sheet-profile' : ''} ${!SCREEN_PROFILE_PHOTO_ONLY && sheet === 'verify-profile' ? 'sheet-camera' : ''} ${sheet === 'region-request' ? 'sheet-region-request' : ''}`} onKeyDown={sheet === 'bar-view' || sheet === 'bar-seats' ? handleBarSheetKeys : undefined}>
-      {sheet==='welcome-intro'&&<WelcomeLanding drinks={drinks} busy={busy} paused={server?.safetyPaused} onEnter={()=>{const intent=loginIntent||{kind:'search'};if(insideToss()){setLoginIntent(intent);completeLogin();}else requestLogin(intent);}}/>}
-      {sheet==='login'&&<LoginPrompt phoneRequired={!!config?.contactBlockingReady} local={!!config?.devLogin&&!insideToss()} intent={loginIntent} busy={busy} onContinue={completeLogin} onCancel={closeSheet}/>}
+      {sheet==='welcome-intro'&&<WelcomeLanding drinks={drinks} busy={busy} paused={server?.safetyPaused} onEnter={()=>{const intent=loginIntent||{kind:'search'};requestLogin(intent);}}/>}
+      {import.meta.env.DEV&&sheet==='login'&&!insideToss()&&config?.devLogin&&<LoginPrompt phoneRequired={!!config?.contactBlockingReady} local={!!config?.devLogin&&!insideToss()} intent={loginIntent} busy={busy} onContinue={completeLogin} onCancel={closeSheet}/>}
       {sheet === 'bar-view' && <><SheetTitle>바 시점</SheetTitle><BarViewOptions lockedFirst={shellFirstLocked} view={barView} onChange={view => {selectBarView(view); closeSheet();}}/></>}
       {sheet === 'bar-seats' && <><SheetTitle>자리 선택</SheetTitle><div className="bar-seat-options">
         {positions.map((_, index) => {

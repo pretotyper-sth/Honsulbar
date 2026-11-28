@@ -48,3 +48,7 @@ test('packed AIT uploads are scanned, not just their source directory',async()=>
 test('release archives reject the shell-game QA pages and controls',()=>{
  for(const marker of ['__pair-lab','__pair-qa','pair-qa-overview','bar-pair-shell','공유 QA','QA 테스트'])assert.throws(()=>assertTossEntry('sources/assets/app.js',Buffer.from(marker)),/QA 진입점/);
 });
+
+test('release archives reject local or intermediate login screens',()=>{
+ for(const marker of ['가상 로그인하고 계속','로컬 미리보기 · 가상 토스 로그인','토스로 계속하기'])assert.throws(()=>assertTossEntry('sources/assets/app.js',Buffer.from(marker)),/로컬 로그인 화면/);
+});

@@ -14,16 +14,15 @@ test('back dismisses dialog, exit modal, nested sheet, and bar before requesting
   assert.deepEqual(calls, ['cancel', 'sheet', 'leave', 'exit', 'exit', 'exit']);
 });
 
-test('Toss root preserves the native exit alert without touching browser history', () => {
-  const forbidden = () => { throw new Error('root exit must stay native'); };
-  const off = subscribeMiniappBack({ window: {history: {pushState: forbidden}, addEventListener: forbidden}, graniteEvent: {addEventListener: forbidden}, insideToss: true, onBack: forbidden });
-  off();
-});
-
-test('only an open sheet or bar intercepts native back and cleanup restores root handling', () => {
-  let native, count=0, removed=0;
-  const off = subscribeMiniappBack({window: {}, graniteEvent: {addEventListener(name, {onEvent}) {assert.equal(name, 'backEvent');native=onEvent;return () => removed++;}}, insideToss: true, interceptNative: true, onBack: () => count++});
-  native();off();assert.equal(count,1);assert.equal(removed,1);
+test('Toss back stays subscribed from first home through sheet navigation and returns to the exit modal', () => {
+ const calls=[];let native,removed=0,subscriptions=0,sheet=null,exitOpen=false;
+ const state=()=>({dismissDialog:()=>false,sheet,screen:'lobby',closeSheet:()=>{calls.push('sheet');sheet=null;},showExit:()=>{calls.push('exit');exitOpen=true;},exitOpen,cancelExit:()=>{calls.push('cancel');exitOpen=false;}});
+ const forbidden=()=>{throw new Error('native back must not add browser history');};
+ const off=subscribeMiniappBack({window:{history:{pushState:forbidden},addEventListener:forbidden},insideToss:true,graniteEvent:{addEventListener(name,{onEvent}){assert.equal(name,'backEvent');subscriptions++;native=onEvent;return()=>removed++;}},onBack:()=>handleMiniappBack(state())});
+ native();assert.equal(exitOpen,true);native();assert.equal(exitOpen,false);
+ sheet='settings';native();assert.equal(sheet,null);native();assert.equal(exitOpen,true);
+ assert.deepEqual(calls,['exit','cancel','sheet','exit']);assert.equal(subscriptions,1);assert.equal(removed,0);
+ off();assert.equal(removed,1);
 });
 
 test('browser fallback preserves its guard across repeated subscriptions', () => {

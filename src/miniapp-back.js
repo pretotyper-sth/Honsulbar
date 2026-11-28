@@ -7,11 +7,9 @@ export function handleMiniappBack({ dismissDialog, sheet, closeSheet, screen, le
   showExit();
 }
 
-export function subscribeMiniappBack({ window, graniteEvent, onBack, insideToss, interceptNative = false }) {
-  // At the root, let Toss own its native exit alert and dim the whole GNB.
-  // Do not add a WebView history entry: it prevents reaching the native root.
+export function subscribeMiniappBack({ window, graniteEvent, onBack, insideToss }) {
+  // Keep one native subscription at the root too; sheet navigation only changes onBack's ref.
   if (insideToss) {
-    if (!interceptNative) return () => {};
     return graniteEvent.addEventListener('backEvent', { onEvent: onBack, onError: () => {} });
   }
   // Keep a browser entry behind this state-driven app, including after refresh.
