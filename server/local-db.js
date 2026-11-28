@@ -1,3 +1,4 @@
+import {contactHash} from './contact-blocks.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,13 +55,14 @@ const MIGRATIONS = [
   '20261122_pair_shell_game.sql',
   '20261126_coupons.sql',
   '20261127_ubl.sql',
+  '20261128_contact_blocks.sql',
 ];
 const TABLES = new Set([
   'hb_safety_ops', 'hb_voice_evidence', 'hb_voice_consents', 'hb_push_devices', 'hb_android_ad_claims', 'hb_account_transfers', 'hb_auth_cleanup',
   'hb_members', 'hb_sessions', 'hb_tickets', 'hb_outbox', 'hb_visits', 'hb_rooms',
   'hb_ledger', 'hb_notifications', 'hb_waitlist', 'hb_requests', 'hb_focus',
   'toss_login_links', 'hb_orders', 'hb_ad_claims', 'hb_events',
-  'hb_coupons', 'hb_coupon_attempts', 'hb_pair_shell_games', 'hb_bar_operations', 'hb_photo_checks', 'hb_photo_challenges', 'hb_restrictions', 'hb_photo_access',
+  'hb_contact_phones', 'hb_contact_blocks', 'hb_contact_config', 'hb_coupons', 'hb_coupon_attempts', 'hb_pair_shell_games', 'hb_bar_operations', 'hb_photo_checks', 'hb_photo_challenges', 'hb_restrictions', 'hb_photo_access',
 ]);
 const GUESTS = [
   { key: '91880001', nick: '느긋한 토끼', gender: 'male', drink: 'highball', file: '1.jpg' },
@@ -82,6 +84,9 @@ function sqlFile(name) {
 
 async function seed(db) {
   const seated = await db.query(`select count(*)::int as n from hb_visits where not coalesce(away,false)`);
+  if(process.env.HB_LOCAL_CONTACT_BLOCKS==='1'){
+    for(const guest of GUESTS){const {rows}=await db.query('select id from hb_members where toss_key=$1',[guest.key]);if(rows[0])await db.query('select hb_contact_verify($1,$2)',[rows[0].id,contactHash('010'+guest.key.padStart(8,'0').slice(-8))]);}
+  }
   if (seated.rows[0].n > 0) return;
   for (const guest of GUESTS) {
     const photoPath = join(root, 'scripts/local-guests', guest.file);
@@ -90,6 +95,7 @@ async function seed(db) {
       : 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wAAAAD/wAALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEAMQAAAB/wA=';
     const login = await db.query('select hb_login($1) as id', [guest.key]);
     const id = login.rows[0].id;
+    if(process.env.HB_LOCAL_CONTACT_BLOCKS==='1')await db.query('select hb_contact_verify($1,$2)',[id,contactHash('010'+guest.key.padStart(8,'0').slice(-8))]);
     await db.query("insert into hb_photo_checks(token_hash,member_id,photo_digest) values(encode(sha256(convert_to('local-seed:'||$1::text,'UTF8')),'hex'),$1::uuid,encode(sha256(convert_to($2,'UTF8')),'hex')) on conflict do nothing",[id,photo]);
     await db.query('select hb_action($1,$2,$3::jsonb)', [id, 'profile', JSON.stringify({
       nickname: guest.nick, gender: guest.gender, photo, photoProof: `local-seed:${id}`, faceConsent: true,
@@ -125,6 +131,7 @@ async function start() {
   }
   for (const name of MIGRATIONS) await db.exec(sqlFile(name));
   await db.exec('update hb_ubl_config set is_test=true where id=1');
+  if(process.env.HB_LOCAL_CONTACT_BLOCKS==='1')await db.exec('update hb_contact_config set enabled=true where id=1');
   if (process.env.HB_LOCAL_SAFETY_CHECKS !== '1') {
     await db.exec(`create or replace function public.hb_safety_paused() returns boolean language sql stable security definer set search_path=public as $$ select false $$;`);
     await db.query('select hb_sync_safety_time()');

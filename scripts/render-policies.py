@@ -70,7 +70,7 @@ def render_html(source, target):
 
 def render_pdf(source, target):
     pdfmetrics.registerFont(TTFont('Policy', '/Library/Fonts/Arial Unicode.ttf'))
-    body = ParagraphStyle('body', fontName='Policy', fontSize=9.5, leading=15, wordWrap='CJK', spaceAfter=7, textColor=colors.HexColor('#333d4b'))
+    body = ParagraphStyle('body', fontName='Policy', fontSize=9.5, leading=13, wordWrap='CJK', spaceAfter=5, textColor=colors.HexColor('#333d4b'))
     styles = {
         'p': body,
         'li': ParagraphStyle('li', parent=body, leftIndent=10),
@@ -109,4 +109,8 @@ if __name__ == '__main__':
     pdf = ROOT/'docs/honsulbar-monitoring-response-policy.pdf'
     render_pdf(ROOT/'docs/honsulbar-monitoring-response-policy.md', pdf)
     shutil.copyfile(pdf, ROOT/'public/legal'/pdf.name)
+    for source in (ROOT/'docs/android-policies').glob('*.html'):
+        shutil.copyfile(source, ROOT/'public/legal/android'/source.name)
+    render_html(ROOT/'docs/android-monitoring-policy.md', ROOT/'public/legal/android/monitoring.html')
+    render_pdf(ROOT/'docs/android-monitoring-policy.md', ROOT/'public/legal/android/honsulbar-monitoring-response-policy.pdf')
     print(f'정책 HTML {len(pairs)}개와 모니터링 정책 PDF 갱신 완료')

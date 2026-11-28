@@ -5,7 +5,7 @@ export default defineConfig({
   brand: {
     primaryColor: '#3182f6',
   },
-  permissions: [],
+  permissions: [{ name: 'contacts', access: 'read' }],
   navigationBar: {
     transparentBackground: true,
     theme: 'light',

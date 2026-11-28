@@ -1,3 +1,4 @@
+import {contactsEnabled,contactHash,contactEntries,contactState} from '../server/contact-blocks.js';
 import {ingestUbl,serverUbl} from '../server/ubl.js';
 import {UBL_EVENTS} from '../src/ubl-events.js';
 import {pairShellEnabled,changePairShell,addPairShellGames} from '../server/pair-shell-game.js';
@@ -19,7 +20,12 @@ import {androidAdsConfiguration,startAndroidAd,finishAndroidAd} from '../server/
 import {randomUUID,randomBytes} from 'node:crypto';
 import {checkProfilePhoto,verifyPhoto,warmPhotoVerifier} from '../server/photo-verification.js';
 import {localAdminReady,createLocalAdminSession,AppError,authenticate,admin,database,rpc,toss,decryptField,isAdult,newToken,hash,dispatchOutbox,sbUrl,signPhoto,photoMatches,skuPoints,findProduct,rewardedAdGroupId,subscriptionSku,isSubscriptionSku,parseTossTime,pushAvailableTemplate,pushReplyTemplate,isProduction,identityKey} from '../server/platform.js';
-const snapshot = async args => addPairShellGames(await safetySnapshot(args, {database,rpc}),{database});
+const snapshot = async args => {
+ const state=await addPairShellGames(await safetySnapshot(args,{database,rpc}),{database});
+ const gate=await rpc('hb_contact_gate',{p_member:args.p_member}).catch(()=>({enabled:false}));
+ if(state.member)state.member.contactPhoneRequired=gate.enabled&&!gate.verified;
+ return state;
+};
 async function readBarOperations() {
  const [row]=await database('hb_bar_operations?id=eq.1&select=settings,revision');
  if(!row)throw new AppError('운영 설정을 불러오지 못했어요.',503);
@@ -70,7 +76,7 @@ export default async function handler(req,res) {
   const action=req.method==='GET'?'config':body.action;
   if(action==='dev-admin-login')return res.json({token:createLocalAdminSession()});
   if(action==='ubl'){const member=req.headers.authorization?await authenticate(req):null;return res.json({accepted:await ingestUbl(body.analytics,body.events,member)});}
-  if(action==='config')return res.json({localAdminReady:localAdminReady(),shellGamesReady:pairShellEnabled(),tossSfuReady:!fullVoiceReady()&&!voiceEvidenceReady()&&tossSfuReady(),tossSfuPilot:!fullVoiceReady()&&!voiceEvidenceReady()?tossSfuPilot():null,tossVoiceRelayReady:tossVoiceRelayReady(),playReviewReady:playReviewReady(),accountTransferReady:process.env.HB_ACCOUNT_TRANSFER_ENABLED==='1',ageTestReady:ageTestReady(),androidPushReady:androidPushReady(),androidAuthReady:process.env.HB_ANDROID_AUTH_ENABLED==='1',voiceEvidenceReady:voiceEvidenceReady()&&!fullVoiceReady(),signupConsentReady:true,fullVoiceReady:fullVoiceReady(),voiceConsentVersion:VOICE_CONSENT_VERSION,apiReady:!!(sbUrl()&&process.env.SUPABASE_SERVICE_ROLE_KEY),loginReady:!!(process.env.TOSS_CLIENT_CERT_BASE64&&process.env.TOSS_CLIENT_KEY_BASE64&&process.env.TOSS_DECRYPTION_KEY&&process.env.TOSS_AAD),devLogin:!isProduction()&&process.env.HB_DEV_LOGIN==='1',supabaseUrl:sbUrl(),supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_ANON_KEY||'',adGroupId:rewardedAdGroupId(),products:skuPoints(),subscriptionSku:subscriptionSku(),pushAvailableTemplate:pushAvailableTemplate(),pushReplyTemplate:pushReplyTemplate(),iceServers:process.env.WEBRTC_ICE_SERVERS?JSON.parse(process.env.WEBRTC_ICE_SERVERS):[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]});
+  if(action==='config')return res.json({contactBlockingReady:await contactsEnabled().catch(()=>false),localAdminReady:localAdminReady(),shellGamesReady:pairShellEnabled(),tossSfuReady:!fullVoiceReady()&&!voiceEvidenceReady()&&tossSfuReady(),tossSfuPilot:!fullVoiceReady()&&!voiceEvidenceReady()?tossSfuPilot():null,tossVoiceRelayReady:tossVoiceRelayReady(),playReviewReady:playReviewReady(),accountTransferReady:process.env.HB_ACCOUNT_TRANSFER_ENABLED==='1',ageTestReady:ageTestReady(),androidPushReady:androidPushReady(),androidAuthReady:process.env.HB_ANDROID_AUTH_ENABLED==='1',voiceEvidenceReady:voiceEvidenceReady()&&!fullVoiceReady(),signupConsentReady:true,fullVoiceReady:fullVoiceReady(),voiceConsentVersion:VOICE_CONSENT_VERSION,apiReady:!!(sbUrl()&&process.env.SUPABASE_SERVICE_ROLE_KEY),loginReady:!!(process.env.TOSS_CLIENT_CERT_BASE64&&process.env.TOSS_CLIENT_KEY_BASE64&&process.env.TOSS_DECRYPTION_KEY&&process.env.TOSS_AAD),devLogin:!isProduction()&&process.env.HB_DEV_LOGIN==='1',supabaseUrl:sbUrl(),supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_ANON_KEY||'',adGroupId:rewardedAdGroupId(),products:skuPoints(),subscriptionSku:subscriptionSku(),pushAvailableTemplate:pushAvailableTemplate(),pushReplyTemplate:pushReplyTemplate(),iceServers:process.env.WEBRTC_ICE_SERVERS?JSON.parse(process.env.WEBRTC_ICE_SERVERS):[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]});
   if(action==='login'){
    const code=typeof body.authorizationCode==='string'?body.authorizationCode.trim():'';
    const referrer=String(body.referrer||'').trim().toUpperCase();
@@ -81,6 +87,9 @@ export default async function handler(req,res) {
    if(!info||!/^\d{1,30}$/.test(String(info.userKey||''))||!info.birthday)throw new AppError('생년월일 동의 후 다시 로그인해 주세요.',403);
    if(!isAdult(decryptField(info.birthday)))throw new AppError('혼술바는 만 19세 이상만 이용할 수 있어요.',403);
    if(!info.name||!decryptField(info.name).trim())throw new AppError('이름 정보 제공에 동의한 뒤 다시 로그인해 주세요.',403);
+   const contactBlockingEnabled=await contactsEnabled().catch(()=>false);
+   const contactPhoneHash=contactBlockingEnabled?(info.phone?contactHash(decryptField(info.phone)):null):null;
+   if(contactBlockingEnabled&&!contactPhoneHash)throw new AppError('지인 차단을 위해 전화번호 제공에 동의한 뒤 다시 로그인해 주세요.',403);
    const identity=identityKey(String(info.userKey));
    const [restriction]=await database(`hb_restrictions?identity_key=eq.${identity}&blocked_until=gt.${encodeURIComponent(new Date().toISOString())}&delete_after=gt.${encodeURIComponent(new Date().toISOString())}&select=identity_key&limit=1`);
    if(restriction)throw new AppError('이용이 제한된 계정이에요.',403);
@@ -93,6 +102,7 @@ export default async function handler(req,res) {
    await database(`hb_members?id=eq.${memberId}`,{method:'PATCH',body:{identity_key:identity,adult:true}});
    const [member]=await database(`hb_members?id=eq.${memberId}&select=banned_until`);
    if(member?.banned_until&&new Date(member.banned_until)>new Date())throw new AppError('이용이 제한된 계정이에요.',403);
+   if(contactPhoneHash)await rpc('hb_contact_verify',{p_member:memberId,p_hash:contactPhoneHash});
    await database('toss_login_links?on_conflict=user_key',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:{user_key:String(info.userKey),is_connected:true,disconnected_at:null}}).catch(()=>{});
    return await startSession(res,memberId,'toss',body.analytics);
   }
@@ -117,7 +127,9 @@ export default async function handler(req,res) {
    const localOk=!isProduction()&&process.env.HB_DEV_LOGIN==='1';
    if(!localOk&&!previewOk)throw new AppError('지원하지 않는 요청이에요.',404);
    if(!/^9\d{1,8}$/.test(String(body.key||'')))throw new AppError('테스트 계정을 확인해 주세요.');
-   return await startSession(res,await rpc('hb_login',{p_key:String(body.key)}),'toss',body.analytics);
+   const memberId=await rpc('hb_login',{p_key:String(body.key)});
+   if(process.env.HB_LOCAL_DB==='1'&&await contactsEnabled())await rpc('hb_contact_verify',{p_member:memberId,p_hash:contactHash('010'+String(body.key).padStart(8,'0').slice(-8))});
+   return await startSession(res,memberId,'toss',body.analytics);
   }
   if(action?.startsWith('admin-')){
    const email=await admin(req);
@@ -248,6 +260,18 @@ export default async function handler(req,res) {
    throw new AppError('지원하지 않는 관리자 요청이에요.');
   }
   const member=await authenticate(req);
+  if(action==='contacts'){
+   if(!await contactsEnabled())throw new AppError('지인 차단을 준비 중이에요.',503);
+   const {op='list',entries,id,source='manual'}=body.data||{};
+   if(!['list','add','remove'].includes(op))throw new AppError('요청을 확인해 주세요.');
+   if(op!=='list'&&!await rpc('hb_contact_allow_attempt',{p_member:member}))throw new AppError('잠시 후 다시 등록해 주세요.',429);
+   if(op==='add')await rpc('hb_contact_add',{p_member:member,p_entries:contactEntries(entries,source)});
+   if(op==='remove'){
+    if(typeof id!=='string'||! /^[a-f0-9-]{36}$/.test(id))throw new AppError('연락처를 확인해 주세요.');
+    await rpc('hb_contact_remove',{p_member:member,p_id:id});
+   }
+   return res.json({result:await contactState(member),...(op==='list'?{}:{state:withPhotos(await snapshot({p_member:member}),member)})});
+  }
   if(action==='coupon-history')return res.json({result:await rpc('hb_coupon_history',{p_member:member})});
   if(action==='coupon-claim'){
    const code=typeof body.data?.code==='string'?body.data.code.trim().toUpperCase():'';
