@@ -166,7 +166,7 @@ export function setScenario(next) {
   };
   const swapSeat = incomingSwaps[next];
   const layout = swapSeat == null ? guestsAt[next] || [2,6,9] : [swapSeat,5].filter((seat, i, all) => all.indexOf(seat) === i);
-  state.guests = solo || away ? [] : (next === 'bar-full'
+  state.guests = solo ? [] : (next === 'bar-full'
     ? Array.from({length:CAPACITY - 1}, (_, i) => makeGuest(i+1,i))
     : layout.map(makeGuest));
   const branch = {'bar-theme-holiday':1,'bar-theme-original':3,'bar-theme-speakeasy':4,'bar-theme-izakaya':17}[next] ?? 3;

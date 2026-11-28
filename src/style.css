@@ -546,6 +546,9 @@ h1 { font-size:26px; line-height:1.4; font-weight:700; letter-spacing:-.8px; mar
 .quick-home-hero{text-align:center;padding:18px 0}
 .quick-home-hero img{width:88px;height:88px;border-radius:24px}
 .quick-home-hero p{color:#4e5968;font-size:14px}
+.quick-home-hero p:has(+ .home-peak-time){margin-bottom:0}
+.quick-home-hero .home-peak-time{display:flex;justify-content:center;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:4px 0 0;color:#6b7684;font-size:13px;line-height:1.5}
+.home-peak-time strong{color:#333d4b;font-weight:600}
 .quick-home-card{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;margin:10px 0;border:1px solid #e5edf7;border-radius:16px}
 .quick-home-card button{flex-shrink:0}
 .leftover-card { background:#f7faff; }
