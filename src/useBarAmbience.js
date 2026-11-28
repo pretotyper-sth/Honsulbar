@@ -5,7 +5,7 @@ import { normalizeBarMusic } from './bar-music-level';
 export function useBarAmbience({ active, soundOn, prepareAudio, level=1, tracks }) {
   const music = useRef(null);
   const playlistKey = tracks?.join(',');
-  const volume = active && soundOn ? level * 0.01518 : 0;
+  const volume = active && soundOn ? level * 0.03795 : 0;
   const latestVolume = useRef(volume);
   latestVolume.current = volume;
 

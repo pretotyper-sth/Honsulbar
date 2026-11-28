@@ -162,9 +162,14 @@ const games = [
 
 export function BarWaitingGame({ canPlay, arrivingGuest, safetyPaused, onClose }) {
   const [game, setGame] = useState(games[0]);
+  const panel = useRef(null);
+  useEffect(() => {
+    panel.current?.focus({preventScroll:true});
+    panel.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',block:'start'});
+  }, []);
   const Play = game.Play;
 
-  return <section id="bar-waiting-game" className="bar-waiting-game" aria-labelledby="bar-waiting-title"
+  return <section ref={panel} tabIndex={-1} id="bar-waiting-game" className="bar-waiting-game" aria-labelledby="bar-waiting-title"
     onKeyDown={event => {
       if (event.key === 'Escape') { event.stopPropagation(); onClose(true); }
     }}>

@@ -46,7 +46,7 @@ export const ContactBlocking=React.forwardRef(function ContactBlocking({run,onLo
   setBusy(true);setError('');setNotice('');let saved=0;
   try{
    for(let i=0;i<entries.length;i+=100){const result=await run('contacts',{op:'add',source,entries:entries.slice(i,i+100)});saved+=Math.min(100,entries.length-i);if(!alive.current)return;setState(result);}
-   setContacts([]);setSelected(new Set());setMode('manage');setNumber('');setName('');setNotice('지인을 차단했어요.');
+   setContacts([]);setSelected(new Set());setMode('manage');setNumber('');setName('');
   }catch(e){if(alive.current){setError((saved?`${saved}명까지 등록했어요. `:'')+e.message);run('contacts',{op:'list'}).then(s=>{if(alive.current)setState(s);}).catch(()=>{});}}
   finally{if(alive.current)setBusy(false);}
  }
@@ -76,8 +76,8 @@ export const ContactBlocking=React.forwardRef(function ContactBlocking({run,onLo
      <label className="profile-field"><span>휴대전화 번호</span><div className="contact-input-row"><input className="custom-region-input" type="tel" inputMode="tel" aria-label="휴대전화 번호" value={number} maxLength={40} autoComplete="off" onChange={e=>setNumber(e.target.value)} placeholder="010-0000-0000"/><Button disabled={busy||!normalizeContactPhone(number)} type="submit">등록</Button></div></label>
     </form>}</div>
     <section className="contact-history" aria-label="차단한 지인">
-     <button type="button" className="contact-summary-row" onClick={()=>{setMode('imported');setQuery('');setLimit(50);setRemoving(null);setNotice('');}}><span>연락처로 차단한 지인</span><span className="contact-summary-value">{imported.length.toLocaleString()}명<ChevronRight size={16} aria-hidden="true"/></span></button>
-     <button type="button" className="contact-summary-row" onClick={()=>{setMode('manual');setQuery('');setLimit(50);setRemoving(null);setNotice('');}}><span>직접 차단한 지인</span><span className="contact-summary-value">{manual.length.toLocaleString()}명<ChevronRight size={16} aria-hidden="true"/></span></button>
+     <button type="button" className="contact-summary-row" onClick={()=>{setMode('imported');setQuery('');setLimit(50);setRemoving(null);setNotice('');}}><span>연락처로 차단한 지인</span><span className="contact-summary-value"><strong>{imported.length.toLocaleString()}명</strong><ChevronRight size={16} aria-hidden="true"/></span></button>
+     <button type="button" className="contact-summary-row" onClick={()=>{setMode('manual');setQuery('');setLimit(50);setRemoving(null);setNotice('');}}><span>직접 차단한 지인</span><span className="contact-summary-value"><strong>{manual.length.toLocaleString()}명</strong><ChevronRight size={16} aria-hidden="true"/></span></button>
     </section>
     <p className="shop-note contact-footnote">대화 중인 지인을 등록하면 로비로 이동해요.</p>
    </>:managing?<>
