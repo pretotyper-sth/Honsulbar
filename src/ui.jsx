@@ -70,3 +70,5 @@ export function CameraVerificationStatus({ guide, message, state, elapsed }) {
     {waiting&&elapsed>=8&&<span className="camera-elapsed">{elapsed}초 경과</span>}
   </div>;
 }
+
+export function Waves() { return <span className="waves" aria-hidden="true"><i/><i/><i/><i/></span>; }

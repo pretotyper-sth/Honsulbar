@@ -1,6 +1,6 @@
 import React from 'react';
 import {Headphones,MessageCircle,HeartHandshake} from 'lucide-react';
-import {Button,SheetTitle} from './ui';
+import {Button,SheetTitle,Waves} from './ui';
 import {BarScene} from './BarScene';
 import {Glass} from './Glass';
 import {barThemes} from './bar-themes';
@@ -8,9 +8,9 @@ import './welcome-landing.css';
 
 // Licensed sample portraits, independent of member data and live room occupancy.
 const portraits=[
- new URL('../scripts/local-guests/1.jpg',import.meta.url).href,
- new URL('../scripts/local-guests/2.jpg',import.meta.url).href,
- new URL('../scripts/local-guests/4.jpg',import.meta.url).href,
+ new URL('../scripts/sample-portraits/man-one.jpg',import.meta.url).href,
+ new URL('../scripts/sample-portraits/woman-one.jpg',import.meta.url).href,
+ new URL('../scripts/sample-portraits/woman-two.jpg',import.meta.url).href,
 ];
 const guests=[
  {id:'welcome-a',seat:3,gender:'male',facing:0,drinkId:'beer',seconds:1200,photo:portraits[0]},
@@ -21,7 +21,7 @@ const noop=()=>{};
 export function WelcomeLanding({drinks,busy,paused,onEnter}){
  function renderSeat(i){
   const person=guests.find(p=>p.seat===i);
-  return <div key={i} className="welcome-scene-seat">{person&&<><span className={`welcome-portrait ${i===4?'is-talking':''}`}><img src={person.photo} alt=""/></span><span className="welcome-scene-drink"><Glass id={person.drinkId}/></span>{i===4&&<span className="welcome-wave" aria-hidden="true">ıııı</span>}</>}</div>;
+  return <div key={i} className={`seat-wrap welcome-scene-seat ${i===4?'is-speaking':''}`} style={{'--voice':.7}}>{person&&<><span className={`seat occupied welcome-portrait ${person.gender} ${i===4?'speaking':''}`}><img src={person.photo} alt=""/></span><span className="welcome-scene-drink"><Glass id={person.drinkId}/></span>{i===4&&<Waves/>}</>}</div>;
  }
  return <div className="welcome-landing">
   <div className="welcome-intro"><SheetTitle>온라인 혼술바</SheetTitle><p>자리를 골라 앉고, 목소리로 대화해요.</p></div>

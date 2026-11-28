@@ -683,3 +683,6 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
 @media(prefers-reduced-motion:reduce){.bar-flat .table-lamp{transition:none}}
 
 .bar-view-options button:disabled{opacity:.4;cursor:default}
+
+.bar-scene .seat.occupied.male { border:2px solid #80b8e6; }
+.bar-scene .seat.occupied.female { border:2px solid #e69cba; }

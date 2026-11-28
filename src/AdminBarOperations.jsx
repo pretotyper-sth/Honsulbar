@@ -1,3 +1,4 @@
+import {AdminSelect} from './AdminSelect';
 import React, { useEffect, useState } from 'react';
 import { barMusic } from './bar-music';
 import { DRINKS, REGIONS } from './model';
@@ -99,14 +100,10 @@ export function AdminBarOperations({ token, request, styles }) {
             <tr><th scope="row">호점 테마<small>지정하지 않은 호점은 자동 배정돼요.</small></th>
               <td><div className="bar-ops-rooms">
                 {draft.roomThemes.map(({region,number,theme},index) => <div className="bar-ops-room" key={index}>
-                  <select aria-label={`지역 ${index+1}`} value={region} onChange={event => updateRoom(index,{region:event.target.value})}>
-                    {REGIONS.map(item => <option key={item}>{item}</option>)}
-                  </select>
+                  <AdminSelect label={`지역 ${index+1}`} value={region} onChange={region=>updateRoom(index,{region})} options={REGIONS.map(value=>({value,label:value}))}/>
                   <input aria-label={`호점 번호 ${index+1}`} type="number" min={1} max={2147483647} required placeholder="호점"
                     value={number} onChange={event => updateRoom(index,{number:event.target.value === '' ? '' : event.target.valueAsNumber})}/>
-                  <select aria-label={`테마 ${index+1}`} value={theme} onChange={event => updateRoom(index,{theme:event.target.value})}>
-                    {Object.entries(BAR_THEME_LABELS).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
-                  </select>
+                  <AdminSelect label={`테마 ${index+1}`} value={theme} onChange={theme=>updateRoom(index,{theme})} options={Object.entries(BAR_THEME_LABELS).map(([value,label])=>({value,label}))}/>
                   <button type="button" style={styles.weak} aria-label={`호점 테마 ${index+1} 삭제`}
                     onClick={() => update('roomThemes',draft.roomThemes.filter((_,i) => i !== index))}>삭제</button>
                 </div>)}

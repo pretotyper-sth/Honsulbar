@@ -1,8 +1,8 @@
 import { CAPACITY, DRINKS, BASE_DRINK_MINUTES } from '../model';
-import photo1 from '../../scripts/local-guests/1.jpg?inline';
-import photo2 from '../../scripts/local-guests/2.jpg?inline';
-import photo3 from '../../scripts/local-guests/3.jpg?inline';
-import photo4 from '../../scripts/local-guests/4.jpg?inline';
+import photo1 from '../../scripts/sample-portraits/man-one.jpg?inline';
+import photo2 from '../../scripts/sample-portraits/woman-one.jpg?inline';
+import photo3 from '../../scripts/sample-portraits/man-two.jpg?inline';
+import photo4 from '../../scripts/sample-portraits/woman-two.jpg?inline';
 
 const photos = [photo1, photo2, photo3, photo4];
 const room = (number, count, region = '서울', hasReportedGuest = false) => ({region, number, count, hasReportedGuest});

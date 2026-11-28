@@ -1,6 +1,7 @@
+import './admin-layout.css';
 import {AdminAnalytics} from './AdminAnalytics';
 import {AdminCoupons} from './AdminCoupons';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { API_BASE, getConfig } from './api';
 import {adminSessionExpiresAt} from './admin-session';
 import { AdminBarOperations } from './AdminBarOperations';
@@ -79,7 +80,13 @@ function contextLine(ctx) {
   return `신고 당시 ${room}${same}${seats ? ` · ${seats}` : ''}${at}`;
 }
 
+const ADMIN_SECTIONS = [['analytics','구독 대시보드'],['coupons','쿠폰 관리'],['operations','운영 설정'],['tickets','신고·문의'],['health','시스템 점검']];
+function readAdminSection(){const hash=location.hash.slice(1),legacy={'ubl-title':'analytics','coupons-title':'coupons','bar-operations-heading':'operations'};return legacy[hash]|| (ADMIN_SECTIONS.some(([id])=>id===hash)?hash:'analytics');}
 export function AdminPage() {
+  const [section,setSection]=useState(readAdminSection);
+  const contentRef=useRef(null);
+  useEffect(()=>{if(contentRef.current)contentRef.current.scrollTop=0;},[section]);
+  useEffect(()=>{const change=()=>setSection(readAdminSection());window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
   const [localAdmin,setLocalAdmin]=useState(false);
   useEffect(()=>{getConfig().then(c=>setLocalAdmin(c.localAdminReady===true)).catch(()=>{});},[]);
   async function localLogin(){setLoggingIn(true);try{const response=await fetch(`${API_BASE}/api/service`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'dev-admin-login'})});const data=await response.json();if(!response.ok)throw new Error(data.error);sessionStorage.setItem(TOKEN_KEY,data.token);setToken(data.token);}catch(e){setMessage(e.message);}finally{setLoggingIn(false);}}
@@ -243,15 +250,17 @@ export function AdminPage() {
   const stats = data?.stats || {};
   const day = stats.day || {};
 
-  return <main style={styles.page}>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+  return <main className="admin-shell">
+    <header className="admin-topbar">
       <h1>혼술바 운영 관리</h1>
       <div style={{display:'flex',gap:8,alignItems:'center'}}><button style={styles.weak} onClick={()=>{setPassword('');setPasswordAgain('');setMessage('');setRecovery(true);try{sessionStorage.setItem(RECOVERY_KEY,'1');}catch{}}}>비밀번호 변경</button><button style={styles.weak} onClick={logout}>로그아웃</button></div>
-    </div>
-    <nav aria-label="운영 메뉴" style={{display:'flex',gap:16,flexWrap:'wrap',marginBottom:20,fontSize:13}}><a href="#coupons-title">쿠폰 발급·관리</a><a href="#ubl-title">구독 대시보드</a><a href="#bar-operations-heading">운영 설정</a></nav>
-    <AdminAnalytics token={token} request={adminCall} styles={styles}/>
-    <AdminCoupons token={token} request={adminCall} styles={styles}/>
-    <AdminBarOperations token={token} request={adminCall} styles={styles}/>
+    </header>
+    <aside className="admin-sidebar"><span>운영 관리</span><nav aria-label="운영 메뉴">{ADMIN_SECTIONS.map(([id,label])=><a key={id} href={`#${id}`} aria-current={section===id?'page':undefined}>{label}</a>)}</nav></aside>
+    <div className="admin-content" ref={contentRef}><div className="admin-page-heading"><h2>{ADMIN_SECTIONS.find(([id])=>id===section)?.[1]}</h2></div>
+    <div className="admin-panel" hidden={section!=='analytics'}><AdminAnalytics token={token} request={adminCall} styles={styles}/></div>
+    <div className="admin-panel" hidden={section!=='coupons'}><AdminCoupons token={token} request={adminCall} styles={styles}/></div>
+    <div className="admin-panel" hidden={section!=='operations'}><AdminBarOperations token={token} request={adminCall} styles={styles}/></div>
+    <div className="admin-panel" hidden={section!=='tickets'}>
     {data?.stats && <section style={{ ...styles.card, background: stats.overdue ? '#fff5f5' : '#f9fafb' }}>
       <p style={{ margin: 0, fontWeight: 700 }}>미처리 신고 {stats.openReports ?? 0} · 미처리 문의 {stats.openInquiries ?? 0} · <span style={{ color: stats.overdue ? '#de3412' : undefined }}>24시간 초과 {stats.overdue ?? 0}</span> · 제한 중 {stats.banned ?? 0}</p>
       <p style={{ ...styles.meta, margin: '8px 0 0' }}>오늘 {['signup', 'login', 'enter', 'report', 'purchase', 'subscribe', 'ad-claim', 'restrict'].map(name => `${DAY_LABELS[name]} ${day[name] || 0}`).join(' · ')}</p>
@@ -260,8 +269,8 @@ export function AdminPage() {
       {[['', '전체'], ...Object.entries(STATUS)].map(([value, label]) => <button key={value} style={{ ...styles.weak, ...(status === value ? { background: '#e8f3ff', color: '#1b64da' } : {}) }} onClick={() => { setStatus(value); setPage(0); }}>{label}</button>)}
       <button style={styles.weak} onClick={load}>새로고침</button>
     </div>
-    {health && <section style={styles.card}><h2>라이브 연결 점검</h2><p style={styles.meta}>토스 로그인 설정 {health.loginConfigured?'있음':'미설정'} · 신고 메일 설정 {health.emailConfigured?'있음':'미설정'} · 음성 DB {health.evidenceSchema?'있음':'미적용'} · 음성 보관 {health.evidenceEnabled?'켜짐':'꺼짐'}</p><p style={styles.meta}>설정 존재 여부이며 실제 인증·수신 성공을 의미하지 않습니다. 최근 미처리 신고 {liveStats?.openReports ?? '-'}건 (화면이 켜져 있을 때 15초 간격 확인)</p><button style={styles.weak} onClick={testAlert}>운영자 시험 메일 보내기</button> <button style={styles.weak} onClick={async()=>{try{await adminCall(token,'admin-retry-alerts');setMessage('재시도 시각이 된 알림을 발송 시도했어요.');}catch(e){setMessage(e.message);}}}>대기 알림 재시도</button><p style={styles.meta}>시험 메일은 하루 3회 한도. 메일함에서 도착을 직접 확인해 주세요. 새 신고 상세는 새로고침으로 확인합니다.</p></section>}
-    {message && <p role="alert" style={styles.meta}>{message}</p>}
+
+
     {loading && <p role="status" style={styles.meta}>문의·신고를 불러오고 있어요.</p>}
     {data?.outbox?.length > 0 && <p style={styles.meta}>발송 대기 알림 {data.outbox.length}건{data.outbox.some(item => item.last_error === 'configuration_required') ? ' · 메일/푸시 설정이 필요해요' : ''}</p>}
     {data && !data.tickets.length && <p style={styles.meta}>접수된 문의가 없어요.</p>}
@@ -308,6 +317,12 @@ export function AdminPage() {
     <div style={{ display: 'flex', gap: 8 }}>
       {page > 0 && <button style={styles.weak} onClick={() => setPage(p => p - 1)}>이전</button>}
       {data?.hasMore && <button style={styles.weak} onClick={() => setPage(p => p + 1)}>다음</button>}
+    </div>
+    </div>
+    <div className="admin-panel" hidden={section!=='health'}>
+    {health && <section style={styles.card}><h2>라이브 연결 점검</h2><p style={styles.meta}>토스 로그인 설정 {health.loginConfigured?'있음':'미설정'} · 신고 메일 설정 {health.emailConfigured?'있음':'미설정'} · 음성 DB {health.evidenceSchema?'있음':'미적용'} · 음성 보관 {health.evidenceEnabled?'켜짐':'꺼짐'}</p><p style={styles.meta}>설정 존재 여부이며 실제 인증·수신 성공을 의미하지 않습니다. 최근 미처리 신고 {liveStats?.openReports ?? '-'}건 (화면이 켜져 있을 때 15초 간격 확인)</p><button style={styles.weak} onClick={testAlert}>운영자 시험 메일 보내기</button> <button style={styles.weak} onClick={async()=>{try{await adminCall(token,'admin-retry-alerts');setMessage('재시도 시각이 된 알림을 발송 시도했어요.');}catch(e){setMessage(e.message);}}}>대기 알림 재시도</button><p style={styles.meta}>시험 메일은 하루 3회 한도. 메일함에서 도착을 직접 확인해 주세요. 새 신고 상세는 새로고침으로 확인합니다.</p></section>}
+    </div>
+    {message && <p role="alert" className="admin-notice">{message}</p>}
     </div>
   </main>;
 }

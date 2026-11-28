@@ -8,7 +8,7 @@ import {visibleCheck,captureFacePair,profileCanSave,PhotoCaptureError,PHOTO_RETR
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IAP, loadFullScreenAd, showFullScreenAd, SafeAreaInsets, NavigationBar, graniteEvent, Screen } from '@apps-in-toss/web-framework';
-import { Button, SheetTitle, BottomSheet, Badge, FaceCaptureNotice, FaceCaptureConsent, CameraVerificationStatus } from './ui';
+import { Button, SheetTitle, Waves, BottomSheet, Badge, FaceCaptureNotice, FaceCaptureConsent, CameraVerificationStatus } from './ui';
 import { ArrowLeft, ArrowRight, Bell, Camera, Check, ChevronDown, Clock3, DoorOpen, Coins, Gamepad2, MessageCircleMore, Mic, MicOff, Plus, Smile, Volume2, VolumeX, Speaker, Wine, X, ZoomIn, Flag, Wallet, Eye, LockKeyhole, ArrowLeftRight, Settings, UserRound } from 'lucide-react';
 import { REGIONS, CAPACITY, DRINKS, DRINK_DURATION_VERSION } from './model';
 import { findAvailableBars } from './quick-match';
@@ -39,7 +39,7 @@ import './style.css';
 import './guest-browse.css';
 
 const ANDROID_ACCOUNT_LINK_VISIBLE = false;
-const SCREEN_PROFILE_PHOTO_ONLY = import.meta.env.MODE === 'toss';
+const SCREEN_PROFILE_PHOTO_ONLY = true;
 const BAR_SHEETS = new Set(['bar-view', 'bar-seats', 'menu', 'guest', 'move', 'leave', 'incoming', 'seat-request', 'gift-send', 'gift-receive']);
 const BAR_REACTIONS = [['😊','미소'], ['😂','웃음'], ['🥹','울먹임'], ['👏','박수'], ['❤️','하트'], ['🥂','건배']];
 const REACTION_MS = 2700;
@@ -53,7 +53,6 @@ const IAP_PACK_SKU = {
 };
 const IAP_SUB_SKU = 'sub.1od0.muf71ewh.de9ba197b4';
 
-function Waves() { return <span className="waves" aria-hidden="true"><i/><i/><i/><i/></span>; }
 const FAQ_ITEMS = [
   ['입장하면 포인트가 얼마 차감되나요?', '첫 입장에 필요한 포인트와 이용시간은 음료를 고를 때 확인할 수 있어요. 입장 후 한 잔 더 주문해 시간을 연장할 수 있어요.'],
   ['바를 나가면 남은 시간이 어떻게 되나요?', '바를 나가도 같은 호점의 이용시간은 계속 흘러요. 자리가 있으면 남은 시간으로 다시 들어갈 수 있고, 다른 호점은 새로 입장해야 해요.'],
