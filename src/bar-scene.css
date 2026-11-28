@@ -246,6 +246,7 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
   background-image:linear-gradient(var(--bar-top) 0%,var(--bar-mid) 36%,var(--bar-base) 100%);
   overscroll-behavior:none;
 }
+.app.bar-active > header .header-actions { grid-column:2; }
 .app.bar-active > header button,
 .bar-active .occupancy span,
 .bar-active .conversation-status,
@@ -496,21 +497,22 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
 .bar-music-slider {
   position:absolute;
   bottom:calc(100% + 6px);
-  left:0;
+  left:50%;
+  transform:translateX(-50%);
   display:grid;
   grid-template-columns:minmax(0,1fr);
   justify-items:center;
   gap:6px;
   box-sizing:border-box;
-  width:var(--bar-control-height);
-  padding:8px;
+  width:var(--bar-toolbar-size);
+  padding:8px 0;
   border-radius:12px;
   background:var(--bar-panel,#352a24);
   color:var(--bar-themed-ink,#fff0dc);
   font-size:11px;
 }
 .bar-music-slider output {
-  width:100%;
+  width:max-content;
   text-align:center;
   font-variant-numeric:tabular-nums;
   white-space:nowrap;
@@ -520,7 +522,7 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
   appearance:none;
   writing-mode:vertical-lr;
   direction:rtl;
-  width:28px;
+  width:calc(var(--bar-toolbar-size) + 12px);
   --thumb-size:18px;
   height:112px;
   margin:0;
@@ -528,6 +530,7 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
   border:0;
   background:linear-gradient(to top,var(--bar-accent) var(--range-progress),var(--bar-control,#775842) var(--range-progress)) center / 5px calc(100% - var(--thumb-size)) no-repeat;
   cursor:pointer;
+  touch-action:none;
 }
 .bar-music-slider input::-webkit-slider-thumb {
   -webkit-appearance:none;
@@ -577,7 +580,7 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
   display:grid;
   gap:12px;
   margin-top:10px;
-  scroll-margin-top:calc(var(--ait-chrome-top) + 12px);
+  scroll-margin-top:var(--ait-chrome-top);
   padding:12px 14px 14px;
   border:1px solid var(--bar-line);
   border-radius:14px;

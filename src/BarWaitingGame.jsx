@@ -165,7 +165,7 @@ export function BarWaitingGame({ canPlay, arrivingGuest, safetyPaused, onClose }
   const panel = useRef(null);
   useEffect(() => {
     panel.current?.focus({preventScroll:true});
-    panel.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',block:'start'});
+    panel.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',block:'center'});
   }, []);
   const Play = game.Play;
 
