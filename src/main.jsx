@@ -245,6 +245,8 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const [reactionMenu, setReactionMenu] = useState(false);
   const [gameVisitId, setGameVisitId] = useState(null);
   const waitingGameTrigger = useRef(null);
+  const barStage = useRef(null);
+  const previousWaitingGameOpen = useRef(false);
   const reactionTrigger = useRef(null);
   const [reactions, setReactions] = useState({});
   const [pendingSignals, setPendingSignals] = useState([]);
@@ -449,6 +451,13 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const soloPaused = inside && visit?.soloPaused === true;
   const canPlayWaitingGame = inside && !server?.safetyPaused && guests.length === 0;
   const waitingGameOpen = inside && !!visit?.id && gameVisitId === visit.id;
+  useEffect(() => {
+    if(previousWaitingGameOpen.current && !waitingGameOpen && screen==='bar' && inside){
+      barStage.current?.focus({preventScroll:true});
+      barStage.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'center'});
+    }
+    previousWaitingGameOpen.current=waitingGameOpen;
+  },[waitingGameOpen,screen,inside]);
   useEffect(() => {
     if (screen !== 'bar' || !inside) setGameVisitId(null);
   }, [screen, inside]);
@@ -2080,7 +2089,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     </section> : <section className="bar-screen" data-bar-view={barView}>
       <div className="room-heading"><div className="room-heading-title"><h1 className="room-title">{room.region} {room.number}호점</h1><button type="button" className="icon-button room-leave-button" aria-label="혼술바 나가기" onClick={()=>open('leave')}><DoorOpen size={20}/></button></div><span className="occupancy"><i className="green-dot"/>{guests.length+1}<span> / 12</span></span></div>
       <div className={`time-strip ${seconds < 300 && !unlimitedSeat ? 'time-low' : ''}`}><Clock3 size={16}/><span>{unlimitedSeat ? '사장 자리' : soloPaused ? '혼자 대기 중 · 시간 일시정지' : '남은 시간'}</span><strong>{unlimitedSeat ? '시간 제한 없음' : time}</strong><button aria-label="메뉴판 열고 시간 연장" onClick={() => {setSelection(wallet.drinkId || 'highball'); open('menu');}}><Plus size={18}/></button></div>
-      <div className={`bar-stage${showViewGuide ? ' has-view-guide' : ''}`}>
+      <div ref={barStage} tabIndex={-1} role="region" aria-label="혼술바 공간" className={`bar-stage${showViewGuide ? ' has-view-guide' : ''}`}>
         <button ref={viewTrigger} type="button" className={`bar-view-trigger${showViewGuide ? ' is-guided' : ''}`}
           aria-label="View · 바 시점 변경" aria-describedby={showViewGuide ? 'bar-view-guide' : undefined}
           aria-haspopup="dialog" aria-expanded={sheet === 'bar-view'} onClick={() => {setViewGuideMember(null); open('bar-view');}}>

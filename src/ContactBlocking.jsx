@@ -62,22 +62,22 @@ export const ContactBlocking=React.forwardRef(function ContactBlocking({run,onLo
  const managing=mode==='imported'||mode==='manual';
  const managed=(mode==='manual'?manual:imported).filter(c=>c.name.toLowerCase().includes(query.trim().toLowerCase())||/\d/.test(query)&&c.suffix.includes(query.replace(/\D/g,'')));
  function blockedRow(c){return <li key={c.id} className="contact-person"><div className="shop-row"><div><strong>{c.name}</strong><small>번호 끝자리 {c.suffix}</small></div><Button size="small" variant="weak" color="dark" disabled={busy} onClick={()=>setRemoving(removing===c.id?null:c.id)}>해제</Button></div>{removing===c.id&&<div className="contact-remove"><p>이 지인의 차단을 해제할까요?</p><div className="actions"><Button variant="weak" color="dark" size="small" disabled={busy} onClick={()=>setRemoving(null)}>취소</Button><Button size="small" disabled={busy} onClick={()=>remove(c.id)}>차단 해제</Button></div></div>}</li>;}
- return <div className="contact-blocking"><SheetTitle>{mode==='pick'?'차단할 지인 선택':mode==='imported'?'연락처 차단 관리':mode==='manual'?'직접 차단 관리':'지인 차단'}</SheetTitle>
+ return <div className="contact-blocking" aria-busy={busy||!state&&!error}><SheetTitle>{mode==='pick'?'차단할 지인 선택':mode==='imported'?'연락처 차단 관리':mode==='manual'?'직접 차단 관리':'지인 차단'}</SheetTitle>
   <p className="sheet-description">{mode==='pick'?'차단할 지인을 선택해 주세요.':managing?'이름이나 번호 끝자리로 찾을 수 있어요.':'등록한 지인과 서로 같은 바에 연결되지 않아요.'}</p>
   {error&&<p className="contact-message is-error" role="alert">{error}</p>}{notice&&<p className="contact-message" role="status">{notice}</p>}
-  {!state&&!error&&<p className="shop-note" role="status">불러오는 중이에요.</p>}
-  {state&&!state.verified?<><p className="shop-note">토스 로그인에서 전화번호 제공에 동의해 주세요.</p><Button size="xlarge" display="block" onClick={onLogin}>전화번호 동의하고 계속하기</Button></>:state&&<>
+  {!state&&!error&&<span className="contact-sr-only" role="status">불러오는 중이에요.</span>}
+  {state?.verified===false?<><p className="shop-note">토스 로그인에서 전화번호 제공에 동의해 주세요.</p><Button size="xlarge" display="block" onClick={onLogin}>전화번호 동의하고 계속하기</Button></>:<>
    {mode==='manage'?<>
-    <Button size="xlarge" display="block" disabled={busy} onClick={importContacts}>{busy?'불러오는 중이에요':'연락처 불러오기'}</Button>
+    <Button className="contact-import" size="xlarge" display="block" disabled={busy||!state} aria-busy={busy} onClick={importContacts}>연락처 불러오기</Button>
     <p className="shop-note contact-privacy">선택한 연락처만 등록해요. 상대에게는 알려주지 않아요.</p>
-    <div className="contact-manual-section"><button type="button" className="contact-manual-toggle" aria-expanded={manualOpen} aria-controls="contact-manual-form" disabled={busy} onClick={()=>setManualOpen(v=>!v)}>번호로 직접 등록<ChevronDown size={18} aria-hidden="true" className={manualOpen?'is-open':''}/></button>
+    <div className="contact-manual-section"><button type="button" className="contact-manual-toggle" aria-expanded={manualOpen} aria-controls="contact-manual-form" disabled={busy||!state} onClick={()=>setManualOpen(v=>!v)}>번호로 직접 등록<ChevronDown size={18} aria-hidden="true" className={manualOpen?'is-open':''}/></button>
     {manualOpen&&<form id="contact-manual-form" className="contact-manual" onSubmit={e=>{e.preventDefault();if(normalizeContactPhone(number))save([{name:name.trim()||'직접 등록',phoneNumber:number}]);}}>
      <label className="profile-field"><span>이름 <small>선택</small></span><input value={name} maxLength={40} autoComplete="off" onChange={e=>setName(e.target.value)} placeholder="내가 알아볼 이름"/></label>
      <label className="profile-field"><span>휴대전화 번호</span><div className="contact-input-row"><input className="custom-region-input" type="tel" inputMode="tel" aria-label="휴대전화 번호" value={number} maxLength={40} autoComplete="off" onChange={e=>setNumber(e.target.value)} placeholder="010-0000-0000"/><Button disabled={busy||!normalizeContactPhone(number)} type="submit">등록</Button></div></label>
     </form>}</div>
     <section className="contact-history" aria-label="차단한 지인">
-     <button type="button" className="contact-summary-row" onClick={()=>{setMode('imported');setQuery('');setLimit(50);setRemoving(null);setNotice('');}}><span>연락처로 차단한 지인</span><span className="contact-summary-value"><strong>{imported.length.toLocaleString()}명</strong><ChevronRight size={16} aria-hidden="true"/></span></button>
-     <button type="button" className="contact-summary-row" onClick={()=>{setMode('manual');setQuery('');setLimit(50);setRemoving(null);setNotice('');}}><span>직접 차단한 지인</span><span className="contact-summary-value"><strong>{manual.length.toLocaleString()}명</strong><ChevronRight size={16} aria-hidden="true"/></span></button>
+     <button type="button" className="contact-summary-row" disabled={busy||!state} onClick={()=>{setMode('imported');setQuery('');setLimit(50);setRemoving(null);setNotice('');}}><span>연락처로 차단한 지인</span><span className="contact-summary-value"><strong>{state?`${imported.length.toLocaleString()}명`:'—'}</strong><ChevronRight size={16} aria-hidden="true"/></span></button>
+     <button type="button" className="contact-summary-row" disabled={busy||!state} onClick={()=>{setMode('manual');setQuery('');setLimit(50);setRemoving(null);setNotice('');}}><span>직접 차단한 지인</span><span className="contact-summary-value"><strong>{state?`${manual.length.toLocaleString()}명`:'—'}</strong><ChevronRight size={16} aria-hidden="true"/></span></button>
     </section>
     <p className="shop-note contact-footnote">대화 중인 지인을 등록하면 로비로 이동해요.</p>
    </>:managing?<>

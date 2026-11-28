@@ -513,6 +513,7 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
 }
 .bar-music-slider output {
   width:max-content;
+  font-size:10px;
   text-align:center;
   font-variant-numeric:tabular-nums;
   white-space:nowrap;
