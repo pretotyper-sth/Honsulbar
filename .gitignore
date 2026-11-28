@@ -15,3 +15,5 @@ dist-toss/
 ai-history/
 
 .local-pg-coupons/
+
+.monitor/

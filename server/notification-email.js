@@ -1,3 +1,4 @@
+import {monitorMessage} from './monitoring.js';
 export function emailSettings(env = process.env) {
   const provider = env.EMAIL_PROVIDER || (env.BREVO_API_KEY ? 'brevo' : 'resend');
   const key = provider === 'brevo' ? env.BREVO_API_KEY : provider === 'resend' ? env.RESEND_API_KEY : '';
@@ -12,8 +13,9 @@ export function emailReady(env = process.env) {
 export async function sendNotificationEmail(job, env = process.env, send = fetch) {
   const { provider, key, from, to } = emailSettings(env);
   if (!emailReady(env)) throw new Error('configuration_required');
-  const subject = (job.data.test ? '[연동 테스트] ' : '') + (job.data.urgent ? '[혼술바 긴급 신고] 확인이 필요합니다' : '[혼술바] 새 문의가 접수되었습니다');
-  const text = (job.data.test ? '실제 신고가 아닌 메일 연결 시험입니다.\n\n' : '') + `새 문의 번호: ${job.data.ticketId}\n관리자 화면에서 내용을 확인하고 답변해 주세요.\nhttps://honsulbar-app.vercel.app/?admin=1`;
+  let subject = (job.data.test ? '[연동 테스트] ' : '') + (job.data.urgent ? '[혼술바 긴급 신고] 확인이 필요합니다' : '[혼술바] 새 문의가 접수되었습니다');
+  let text = (job.data.test ? '실제 신고가 아닌 메일 연결 시험입니다.\n\n' : '') + `새 문의 번호: ${job.data.ticketId}\n관리자 화면에서 내용을 확인하고 답변해 주세요.\nhttps://honsulbar-app.vercel.app/?admin=1`;
+  if(job.data.kind==='monitor')({subject,text}=monitorMessage(job.data.report));
   let url, headers, body;
   if (provider === 'brevo') {
     const match = /^\s*(.*?)\s*<([^<>]+)>\s*$/.exec(from);

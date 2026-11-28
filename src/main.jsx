@@ -318,7 +318,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const photoInspect = useRef(0);
   const subscriptionSection = useRef(null);
   const subscriptionSeen=useRef(false);
-  useEffect(()=>{if(sheet==='welcome-intro')track('welcome_open');if(sheet==='shop')track('shop_view');},[sheet]);
+  useEffect(()=>{if(sheet==='welcome-intro')track('welcome_open');if(sheet==='shop')track('shop_view');if(sheet==='settings')track('settings_view');if(sheet==='profile')track('profile_view');if(sheet==='contact-blocks')track('contact_blocking_view');},[sheet]);
   useEffect(()=>{
     if(sheet!=='shop'||!subscriptionSection.current)return;
     subscriptionSeen.current=false;
@@ -456,6 +456,8 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       barStage.current?.focus({preventScroll:true});
       barStage.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'center'});
     }
+    if(waitingGameOpen&&!previousWaitingGameOpen.current)track('waiting_game_open');
+    if(!waitingGameOpen&&previousWaitingGameOpen.current)track('waiting_game_close');
     previousWaitingGameOpen.current=waitingGameOpen;
   },[waitingGameOpen,screen,inside]);
   useEffect(() => {
@@ -802,7 +804,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
         return true;
       },
       sheet, closeSheet, screen, leaveBar: () => open('leave'),
-      exitOpen, cancelExit: () => setExitOpen(false), showExit: () => setExitOpen(true),
+      exitOpen, cancelExit: () => {track('exit_cancel');setExitOpen(false);}, showExit: () => setExitOpen(true),
     });
   };
   useEffect(() => subscribeMiniappBack({
@@ -1898,6 +1900,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
 
   const selectBarView = useCallback(view => {
     if(shellFirstLocked&&view!=='first')return;
+    track(`bar_view_${view}`);
     shellPreviousView.current=null;
     if (view !== 'first' && !activeFocus) setFacing(angle => Math.max(-90, Math.min(90, angle)));
     setBarView(view);
@@ -1939,7 +1942,9 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     </div>;
   }
 
-  const exitConfirm = <ExitConfirm open={exitOpen} onClose={() => setExitOpen(false)} onConfirm={async () => {
+  useEffect(()=>{if(exitOpen)track('exit_prompt');},[exitOpen]);
+  const exitConfirm = <ExitConfirm open={exitOpen} onClose={() => {track('exit_cancel');setExitOpen(false);}} onConfirm={async () => {
+    track('exit_confirm');
     try { await Screen.close(); } catch { setToast('종료하지 못했어요. 다시 시도해 주세요.'); }
   }}/>;
 
@@ -2230,7 +2235,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
         <h3 className="section-title">포인트 충전</h3><p className="shop-note">많이 충전할수록 보너스를 받아요.</p><div className="point-packs">{POINT_PACKS.map(pack=><button key={pack.points} onClick={()=>{setShopPack(pack);open('charge');}}><span>{pack.points.toLocaleString()} P {pack.bonus>0&&<em>{pack.label}</em>}</span><strong>{pack.won.toLocaleString()}원 <ArrowRight size={15}/></strong></button>)}</div>
         <h3 ref={subscriptionSection} className="section-title">정기 구독</h3><div className={`subscription-card ${subscriptionCancelAt?'is-canceling':''}`}><div><strong>{paidSubscription?subscriptionCancelAt?'해지됨':'이용 중':`${SUBSCRIPTIONS[0].price.toLocaleString()}원`}</strong><small>{subscriptionCancelAt?`${subscriptionEndLabel()}까지 이용할 수 있어요.`:'입장·연장·미리보기 제한 없이 사용'}</small></div><Button size="small" variant="weak" onClick={requestSubscriptionChange}>{paidSubscription?'해지 방법':'시작하기'}</Button></div><p className="shop-note">매월 자동 결제돼요. 해지는 토스 결제 내역에서 할 수 있어요.</p><h3 className="section-title">이렇게 사용해요</h3><div className="shop-list point-uses"><span>입장<strong>500P</strong></span><span>시간 연장<strong>기본 {defaultDrinkMinutes}분 · 500P</strong></span><span>손님 미리보기<strong>500P</strong></span><span>자리 양보 부탁<strong>수락 시 500P</strong></span></div>
         <h3 className="section-title">최근 내역 <small className="history-limit">{historyLimit===10?'최근 10건':`${Math.min(historyLimit,ledgerCount)}건`}</small></h3><div className="point-history">{ledger.length===0&&<p className="shop-note point-history-empty">아직 포인트 내역이 없어요.</p>}{ledger.slice(0,historyLimit).map((item,index)=><div key={item.id}><span className="history-item-label"><strong>{item.label}</strong><small>{formatHistoryDate(item.date || Date.now() - index * 86400000)}</small></span><b className={item.amount>0?'earned':''}>{item.amount>0?'+':''}{item.amount.toLocaleString()} P</b></div>)}</div>{ledgerCount>10&&<div className="history-actions">{historyLimit===10?<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(Math.min(30,ledgerCount))}>전체 내역 보기</Button>:<>{historyLimit>=ledgerCount&&<p className="history-complete">모든 내역을 보고 있어요.</p>}<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(10)}>최근 10건만 보기</Button>{historyLimit<ledgerCount&&historyLimit<100&&<Button size="small" variant="weak" display="block" onClick={()=>setHistoryLimit(v=>Math.min(v+20,ledgerCount,100))}>더 불러오기</Button>}</>}</div>}
-        <CouponRegistration history={couponHistory} loading={couponHistoryLoading} historyError={couponHistoryError} onClaim={code=>{track('coupon_submit');return run('coupon-claim',{code});}}/></>}
+        <CouponRegistration history={couponHistory} loading={couponHistoryLoading} historyError={couponHistoryError} onClaim={code=>{track('coupon_submit');return run('coupon-claim',{code}).catch(error=>{track('coupon_error');throw error;});}}/></>}
       {sheet==='charge'&&<><SheetTitle>포인트 충전</SheetTitle><div className="point-balance"><Coins size={24}/><strong>{shopPack.points.toLocaleString()} P</strong></div><div className="order-summary"><span>상품 금액<strong>{shopPack.won.toLocaleString()}원</strong></span><span>충전 후 포인트<b>{(wallet.balance+shopPack.points).toLocaleString()} P</b></span></div><p className="sheet-description">결제 후 {shopPack.points.toLocaleString()}P가 충전돼요. 토스에서 결제해요.</p><Button display="block" disabled={busy} onClick={buyPoints}>{busy ? '결제 진행 중…' : '결제하고 충전하기'}</Button><Button display="block" variant="weak" color="dark" onClick={()=>open('shop')}>다른 상품 보기</Button></>}
       {sheet==='subscription-confirm'&&<><p className="eyebrow">정기 구독</p><SheetTitle>정기 구독을 시작할까요?</SheetTitle><p className="sheet-description">{`매월 ${SUBSCRIPTIONS[0].price.toLocaleString()}원이 자동 결제되고, 입장·연장·미리보기를 제한 없이 이용할 수 있어요.`}</p><div className="actions"><Button color="dark" variant="weak" onClick={()=>setSheet('shop')}>취소</Button><Button size="xlarge" onClick={confirmSubscriptionChange}>구독 시작하기</Button></div></>}
       {sheet==='subscription-cancel-guide'&&<><p className="eyebrow">정기 구독</p><SheetTitle>해지는 토스에서 할 수 있어요</SheetTitle><p className="sheet-description">토스 결제 내역에서 구독을 해지해 주세요. 해지 후에도 남은 기간은 이용할 수 있어요. 같은 화면에서 자동 결제를 다시 켤 수 있어요.</p><Button size="xlarge" display="block" onClick={()=>setSheet('shop')}>확인</Button></>}

@@ -276,6 +276,7 @@ export default async function handler(req,res) {
     if(typeof id!=='string'||! /^[a-f0-9-]{36}$/.test(id))throw new AppError('연락처를 확인해 주세요.');
     await rpc('hb_contact_remove',{p_member:member,p_id:id});
    }
+   if(op==='add'||op==='remove')await serverUbl(body.analytics,op==='add'?'contact_registered':'contact_unblocked',member);
    return res.json({result:await contactState(member),...(op==='list'?{}:{state:withPhotos(await snapshot({p_member:member}),member)})});
   }
   if(action==='coupon-history')return res.json({result:await rpc('hb_coupon_history',{p_member:member})});

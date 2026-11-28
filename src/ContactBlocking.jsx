@@ -5,6 +5,7 @@ import {Button,SheetTitle} from './ui';
 import {insideToss} from './api';
 import {normalizeContactPhone} from './contact-phone';
 import './contact-blocking.css';
+import {track} from './ubl';
 
 export const ContactBlocking=React.forwardRef(function ContactBlocking({run,onLogin},ref){
  const [state,setState]=useState(null),[mode,setMode]=useState('manage'),[contacts,setContacts]=useState([]),[selected,setSelected]=useState(new Set()),[query,setQuery]=useState(''),[name,setName]=useState(''),[number,setNumber]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[removing,setRemoving]=useState(null),[limit,setLimit]=useState(50),[manualOpen,setManualOpen]=useState(false);
@@ -23,7 +24,8 @@ export const ContactBlocking=React.forwardRef(function ContactBlocking({run,onLo
   if(!unique.size)setNotice('등록할 휴대전화 연락처가 없어요. 번호를 직접 입력할 수 있어요.');
  }
  async function importContacts(){
-  if(!insideToss()){setError('주소록은 토스 앱에서 불러올 수 있어요. 번호를 직접 입력해 주세요.');return;}
+  track('contact_import_start');
+  if(!insideToss()){track('contact_import_error');setError('주소록은 토스 앱에서 불러올 수 있어요. 번호를 직접 입력해 주세요.');return;}
   setBusy(true);setError('');setNotice('');
   try{
    if(typeof Device?.getContacts!=='function')throw new Error('최신 토스 앱에서 연락처를 불러와 주세요. 번호를 직접 입력할 수도 있어요.');
@@ -38,22 +40,24 @@ export const ContactBlocking=React.forwardRef(function ContactBlocking({run,onLo
     offset=page.nextOffset;
     if(rows.length>=50000){setNotice('연락처 50,000개를 불러왔어요. 나머지는 번호로 직접 등록해 주세요.');break;}
    }
-   if(alive.current)chooseContacts(rows);
-  }catch(e){if(alive.current)setError(({NOT_ALLOWED:'최신 토스 앱에서 연락처를 불러와 주세요. 직접 입력도 가능해요.',PERMISSION_DENIED:'연락처 권한을 허용하지 않았어요. 번호를 직접 입력할 수 있어요.',OS_PERMISSION_DENIED:'기기 설정에서 토스의 연락처 권한을 허용해 주세요. 직접 입력도 가능해요.'})[e.code]||e.message||'연락처를 불러오지 못했어요. 직접 입력해 주세요.');}
+   if(alive.current){chooseContacts(rows);track('contact_import_success');}
+  }catch(e){track('contact_import_error');if(alive.current)setError(({NOT_ALLOWED:'최신 토스 앱에서 연락처를 불러와 주세요. 직접 입력도 가능해요.',PERMISSION_DENIED:'연락처 권한을 허용하지 않았어요. 번호를 직접 입력할 수 있어요.',OS_PERMISSION_DENIED:'기기 설정에서 토스의 연락처 권한을 허용해 주세요. 직접 입력도 가능해요.'})[e.code]||e.message||'연락처를 불러오지 못했어요. 직접 입력해 주세요.');}
   finally{if(alive.current)setBusy(false);}
  }
  async function save(entries,source='manual'){
+  track('contact_registration_start');
   setBusy(true);setError('');setNotice('');let saved=0;
   try{
    for(let i=0;i<entries.length;i+=100){const result=await run('contacts',{op:'add',source,entries:entries.slice(i,i+100)});saved+=Math.min(100,entries.length-i);if(!alive.current)return;setState(result);}
    setContacts([]);setSelected(new Set());setMode('manage');setNumber('');setName('');
-  }catch(e){if(alive.current){setError((saved?`${saved}명까지 등록했어요. `:'')+e.message);run('contacts',{op:'list'}).then(s=>{if(alive.current)setState(s);}).catch(()=>{});}}
+  }catch(e){track('contact_registration_error');if(alive.current){setError((saved?`${saved}명까지 등록했어요. `:'')+e.message);run('contacts',{op:'list'}).then(s=>{if(alive.current)setState(s);}).catch(()=>{});}}
   finally{if(alive.current)setBusy(false);}
  }
  async function remove(id){
+  track('contact_unblock_start');
   setBusy(true);setError('');setNotice('');
   try{const result=await run('contacts',{op:'remove',id});if(alive.current){setState(result);setRemoving(null);setNotice('지인 차단을 해제했어요.');}}
-  catch(e){if(alive.current)setError(e.message);}finally{if(alive.current)setBusy(false);}
+  catch(e){track('contact_unblock_error');if(alive.current)setError(e.message);}finally{if(alive.current)setBusy(false);}
  }
  const filtered=contacts.filter(c=>c.name.toLowerCase().includes(query.toLowerCase())||c.phoneNumber.includes(query.replace(/\D/g,''))&&/\d/.test(query));
  const picked=contacts.filter(c=>selected.has(c.phoneNumber));
@@ -70,7 +74,7 @@ export const ContactBlocking=React.forwardRef(function ContactBlocking({run,onLo
    {mode==='manage'?<>
     <Button className="contact-import" size="xlarge" display="block" disabled={busy||!state} aria-busy={busy} onClick={importContacts}>연락처 불러오기</Button>
     <p className="shop-note contact-privacy">선택한 연락처만 등록해요. 상대에게는 알려주지 않아요.</p>
-    <div className="contact-manual-section"><button type="button" className="contact-manual-toggle" aria-expanded={manualOpen} aria-controls="contact-manual-form" disabled={busy||!state} onClick={()=>setManualOpen(v=>!v)}>번호로 직접 등록<ChevronDown size={18} aria-hidden="true" className={manualOpen?'is-open':''}/></button>
+    <div className="contact-manual-section"><button type="button" className="contact-manual-toggle" aria-expanded={manualOpen} aria-controls="contact-manual-form" disabled={busy||!state} onClick={()=>{if(!manualOpen)track('contact_manual_open');setManualOpen(v=>!v);}}>번호로 직접 등록<ChevronDown size={18} aria-hidden="true" className={manualOpen?'is-open':''}/></button>
     {manualOpen&&<form id="contact-manual-form" className="contact-manual" onSubmit={e=>{e.preventDefault();if(normalizeContactPhone(number))save([{name:name.trim()||'직접 등록',phoneNumber:number}]);}}>
      <label className="profile-field"><span>이름 <small>선택</small></span><input value={name} maxLength={40} autoComplete="off" onChange={e=>setName(e.target.value)} placeholder="내가 알아볼 이름"/></label>
      <label className="profile-field"><span>휴대전화 번호</span><div className="contact-input-row"><input className="custom-region-input" type="tel" inputMode="tel" aria-label="휴대전화 번호" value={number} maxLength={40} autoComplete="off" onChange={e=>setNumber(e.target.value)} placeholder="010-0000-0000"/><Button disabled={busy||!normalizeContactPhone(number)} type="submit">등록</Button></div></label>

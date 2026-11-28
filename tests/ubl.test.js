@@ -38,8 +38,9 @@ test('UBL links anonymous visits, denies forged goals, protects reports, and ded
  const other=(await call({action:'dev-login',key:'987655'})).body;
  assert.notEqual((await ingest([event('shop_view')],other.token)).status,200);
  assert.equal((await call({...query,from:'2020-01-01'},admin)).status===200,false);
- const allEvents=await call({action:'ubl',analytics:ctx(),events:[...UBL_CLIENT_EVENTS].map(event)});
- assert.equal(allEvents.status,200);assert.equal(allEvents.body.accepted,UBL_CLIENT_EVENTS.size);
+ const all=[...UBL_CLIENT_EVENTS].map(event),contextAll=ctx();
+ for(let i=0;i<all.length;i+=20){const batch=all.slice(i,i+20);const response=await call({action:'ubl',analytics:contextAll,events:batch});assert.equal(response.status,200);assert.equal(response.body.accepted,batch.length);}
+ for(const name of ['contact_registered','contact_unblocked'])assert.equal((await ingest([event(name)],login.token)).status,400);
 });
 
 test("preview deployments remain test data even with production Node mode",()=>{assert.equal(isUblTest({VERCEL_ENV:"preview",NODE_ENV:"production"}),true);assert.equal(isUblTest({VERCEL_ENV:"production",NODE_ENV:"production"}),false);});

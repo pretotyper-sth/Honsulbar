@@ -1,4 +1,4 @@
-import {ublContext,setUblSender,resetUblSession} from './ubl';
+import {ublContext,setUblSender,resetUblSession,track} from './ubl';
 import { appLogin, requestNotificationAgreement } from '@apps-in-toss/web-framework';
 
 const TOKEN_KEY = 'honsulbar:session:v1';
@@ -122,6 +122,7 @@ export async function login(config, accountTransferCode) {
       if (!authorizationCode) throw new ApiError('로그인 정보를 받아오지 못했어요. 다시 시도해 주세요.', 400);
       result = await request({ action: 'login', analytics:ublContext(), authorizationCode, referrer: referrer || 'DEFAULT', refreshConsent:attempt===0,...(accountTransferCode?{accountTransferCode}:{}) });
       if(!result.consentRefreshRequired)break;
+      track('phone_consent_refresh');
       if(attempt===1)throw new ApiError('동의 정보를 갱신하지 못했어요. 잠시 후 다시 로그인해 주세요.',409);
     }
   } else if (config?.devLogin || webPreviewToken()) {

@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
+    inputs:
+      monitor_test:
+        description: Send a monitoring test email
+        type: boolean
+        default: false
 concurrency:
   group: safety-maintenance
   cancel-in-progress: false
@@ -12,12 +17,28 @@ jobs:
       contents: read
       id-token: write
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: actions/cache/restore@v4
+        with:
+          path: .monitor/state.json
+          key: honsulbar-monitor-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: honsulbar-monitor-
+      - name: Probe service and database; send warnings or recovery email
+        id: monitor
+        continue-on-error: true
+        env:
+          MONITOR_TEST: ${{ inputs.monitor_test }}
+        run: node scripts/monitor-service.js
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .monitor/state.json
+          key: honsulbar-monitor-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Check empty report queue without acknowledging any reports
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -25,3 +46,6 @@ jobs:
         run: node scripts/check-safety-queue.js
       - name: Retry due notifications and delete expired evidence
         run: node scripts/safety-maintenance.js
+      - name: Fail visibly if external monitoring or email failed
+        if: always() && steps.monitor.outcome == 'failure'
+        run: exit 1
