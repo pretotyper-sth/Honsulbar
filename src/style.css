@@ -235,9 +235,9 @@ h1 { font-size:26px; line-height:1.4; font-weight:700; letter-spacing:-.8px; mar
 .custom-region-toggle { min-height:38px; padding:8px 4px; border:1.5px dashed #b7c0cb !important; border-radius:10px; color:#4e5968; background:#fff; font-size:12px; }
 .region-request-grid button.selected,.custom-region-toggle.selected { border-color:#3182f6; color:#1b64da; background:#e8f3ff; font-weight:600; }
 .custom-region-toggle { width:auto; margin:0; border-style:dashed; }
-.custom-region-input { width:100%; height:44px; margin:0 0 12px; padding:0 13px; border:1px solid #e5e8eb; border-radius:12px; color:#191f28; background:#fff; font:inherit; font-size:13px; outline:0; }
+.custom-region-input { width:100%; height:44px; margin:0 0 12px; padding:0 13px; border:1px solid #e5e8eb; border-radius:12px; color:#191f28; background:#fff; font:inherit; font-size:16px; outline:0; }
 .custom-region-input:focus { border-color:#3182f6; box-shadow:0 0 0 3px #3182f61c; }
-.support-textarea { width:100%; min-height:132px; resize:vertical; padding:14px; border:1px solid #e5e8eb; border-radius:14px; color:#191f28; background:#fff; font:inherit; font-size:13px; line-height:1.6; outline:0; }
+.support-textarea { width:100%; min-height:132px; resize:vertical; padding:14px; border:1px solid #e5e8eb; border-radius:14px; color:#191f28; background:#fff; font:inherit; font-size:16px; line-height:1.6; outline:0; }
 .support-textarea:focus { border-color:#3182f6; box-shadow:0 0 0 3px #3182f61c; }
 .support-textarea::placeholder { color:#a4aeb9; }
 .form-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px; }
@@ -325,7 +325,7 @@ h1 { font-size:26px; line-height:1.4; font-weight:700; letter-spacing:-.8px; mar
 .sheet-profile .gender-choice { margin:18px 0; }
 .profile-field { display:block; margin:18px 0 4px; text-align:left; }
 .profile-field span { display:block; margin-bottom:7px; color:#6b7684; font-size:13px; }
-.profile-field input { width:100%; border:1px solid #e5e8eb; border-radius:12px; padding:12px 14px; color:#191f28; font-size:15px; background:#fff; }
+.profile-field input { width:100%; border:1px solid #e5e8eb; border-radius:12px; padding:12px 14px; color:#191f28; font-size:16px; background:#fff; }
 .profile-field input:focus { outline:2px solid #b7d5ff; border-color:#3182f6; }
 .profile-field input[aria-invalid="true"] { border-color:#f04452; }
 .field-error { display:block; margin-top:6px; color:#d22030; font-size:12px; }

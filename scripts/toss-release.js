@@ -52,6 +52,7 @@ if (!existsSync(ait)) {
   process.exit(1);
 }
 
+run(process.execPath, ['--test', 'tests/miniapp-back.test.js']);
 if (!skipUpload) run(process.execPath, ['scripts/check-release-policy.js', '--release']);
 
 if (!uploadOnly) {
