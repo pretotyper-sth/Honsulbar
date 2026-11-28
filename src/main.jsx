@@ -12,7 +12,7 @@ import { IAP, loadFullScreenAd, showFullScreenAd, SafeAreaInsets, NavigationBar,
 import { Button, SheetTitle, Waves, BottomSheet, Badge, FaceCaptureNotice, FaceCaptureConsent, CameraVerificationStatus } from './ui';
 import { ArrowRight, Bell, Camera, Check, ChevronDown, Clock3, DoorOpen, Coins, Gamepad2, MessageCircleMore, Mic, MicOff, Plus, Smile, Volume2, VolumeX, Speaker, Wine, X, ZoomIn, Flag, Wallet, Eye, LockKeyhole, ArrowLeftRight, Settings, UserRound } from 'lucide-react';
 import { REGIONS, CAPACITY, DRINKS, DRINK_DURATION_VERSION } from './model';
-import { findAvailableBars } from './quick-match';
+import { findAvailableBars, getReturnRoom } from './quick-match';
 import { useVoice } from './useVoice';
 import { voicePeerIds } from './social';
 import { useMesh } from './useMesh';
@@ -1769,7 +1769,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     try {
       const result = await run('leave');
       if (expired) setToast('이용시간이 끝나 바에서 나왔어요.');
-      else if (result?.firstGuestCredit) setToast(`입장 포인트 ${result.firstGuestCredit.toLocaleString()}P를 돌려드렸어요.`);
+      else if (result?.firstGuestCredit) setToast(`${result.firstGuestCredit.toLocaleString()}P를 돌려드렸어요.`);
     }
     catch (e) {
       if (e.status === 401) { fail(e); return; }
@@ -1794,10 +1794,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     setSpeaker(next);
   }
   const time = `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`;
-  const previousBranch = leftover && rooms[leftover.region]?.find(room => room.number === leftover.number);
-  const returnRoom = previousBranch && !previousBranch.hasReportedGuest && {
-    ...previousBranch, region: leftover.region,
-  };
+  const returnRoom = getReturnRoom(rooms, leftover);
   const quickRooms = quickSearchStarted ? findAvailableBars(rooms, region, now - quickSearchStarted) : [];
   const alertedBranch = notifiedRoom && rooms[notifiedRoom.region]?.find(room => room.number === notifiedRoom.number);
   if (alertedBranch && !alertedBranch.hasReportedGuest &&
@@ -2301,7 +2298,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
       {sheet === 'rejoin' && entryRoom && <><p className="eyebrow">{entryRoom.region} {entryRoom.number}호점</p><SheetTitle>남은 시간으로 다시 입장할까요?</SheetTitle><p className="sheet-description">이전에 쓰던 이용시간으로 들어가요. 음료를 다시 고르지 않아도 돼요.</p><div className="actions"><Button color="dark" variant="weak" onClick={() => setSheet(null)}>나중에</Button><Button size="xlarge" onClick={() => rejoinRoom(entryRoom)}>다시 입장하기</Button></div></>}
       {sheet === 'leave' && <><DoorOpen size={28}/><SheetTitle>오늘은 여기까지 할까요?</SheetTitle><p className="sheet-description">{visit?.departureCredit > 0
         ? `${visit.departureMetGuest === false ? '이번 방문에서는 다른 손님을 만나지 않았어요. ' : ''}지금 나가면 ${visit.departureOrderCredit > 0 ? '입장과 추가 주문에' : '입장에'} 쓴 ${visit.departureCredit.toLocaleString()}P를 돌려드리고, 남은 이용시간은 종료돼요.`
-        : '바에서 나간 뒤에도 남은 이용시간은 계속 줄어들어요. 자리가 있으면 남은 시간 안에 같은 곳에 다시 들어갈 수 있어요.'}</p><div className="actions"><Button color="dark" variant="weak" onClick={() => setSheet(null)}>더 머무르기</Button><Button size="xlarge" onClick={leave}>바 나가기</Button></div></>}
+        : visit?.departureEndsVisit ? '다른 손님을 만나지 않아 이번 이용은 종료돼요. 차감된 포인트는 없어요.' : '바에서 나간 뒤에도 남은 이용시간은 계속 줄어들어요. 자리가 있으면 남은 시간 안에 같은 곳에 다시 들어갈 수 있어요.'}</p><div className="actions"><Button color="dark" variant="weak" onClick={() => setSheet(null)}>더 머무르기</Button><Button size="xlarge" onClick={leave}>바 나가기</Button></div></>}
       {error && <p className="error" role="alert">{error}</p>}
     </div></BottomSheet>
     {toast && <div className="toast" role="status">{toast}</div>}

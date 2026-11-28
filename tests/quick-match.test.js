@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { findAvailableBars } from '../src/quick-match.js';
+import { findAvailableBars, getReturnRoom } from '../src/quick-match.js';
 
 test('two simultaneous searchers get one private offer and can enter the same branch', async () => {
  const db = await PGlite.create();
@@ -126,4 +126,14 @@ test('other regions appear after ten seconds only when the preferred region has 
  assert.deepEqual(findAvailableBars(rooms,'서울',10000).map(room=>room.region),['서울','경기']);
  rooms.서울.push({number:3,count:2});
  assert.deepEqual(findAvailableBars(rooms,'서울',10000).map(room=>room.region),['서울','서울']);
+});
+
+
+test('reentry cards exclude empty and blocked branches, including old leftover visits', () => {
+ const leftover={region:'서울',number:1};
+ assert.equal(getReturnRoom({서울:[{number:1,count:0}]},leftover),null);
+ assert.equal(getReturnRoom({서울:[{number:1,count:2,hasReportedGuest:true}]},leftover),null);
+ assert.equal(getReturnRoom({},leftover),null);
+ assert.equal(getReturnRoom({},null),null);
+ assert.deepEqual(getReturnRoom({서울:[{number:1,count:2}]},leftover),{region:'서울',number:1,count:2});
 });

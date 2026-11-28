@@ -57,6 +57,7 @@ const MIGRATIONS = [
   '20261127_ubl.sql',
   '20261128_contact_blocks.sql',
   '20261128_ubl_monitoring.sql',
+  '20261128_solo_departure_entitlements.sql',
 ];
 const TABLES = new Set([
   'hb_safety_ops', 'hb_voice_evidence', 'hb_voice_consents', 'hb_push_devices', 'hb_android_ad_claims', 'hb_account_transfers', 'hb_auth_cleanup',
