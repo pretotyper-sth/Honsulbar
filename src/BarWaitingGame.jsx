@@ -87,8 +87,15 @@ function CoasterMemory({onStart, onResult}) {
     setPhase('showing');
   }
 
-  function choose(pad) {
+  function choose(pad, button) {
     if (phase !== 'repeat') return;
+    button.getAnimations().forEach(animation => animation.cancel());
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    button.animate([
+      {background:'var(--bar-accent)', color:'var(--bar-panel)', borderColor:'var(--bar-accent)', opacity:1, transform:reducedMotion ? 'none' : 'scale(.9)', offset:0},
+      {background:'var(--bar-accent)', color:'var(--bar-panel)', borderColor:'var(--bar-accent)', opacity:1, transform:'none', offset:.65},
+      {background:'var(--bar-surface)', color:'var(--bar-ink)', borderColor:'var(--bar-line)', transform:'none', offset:1},
+    ], {duration:280});
     if (sequence[input] !== pad) { onResult(); setPhase('miss'); return; }
     if (input + 1 === sequence.length) {
       onResult();
@@ -106,7 +113,7 @@ function CoasterMemory({onStart, onResult}) {
   return <>
     <div className="bar-memory-pads" role="group" aria-label="코스터 번호">
       {MEMORY_PADS.map(pad => <button key={pad} type="button" data-lit={flash === pad}
-        aria-label={`${pad}번 코스터`} disabled={phase !== 'repeat'} onClick={() => choose(pad)}>{pad}</button>)}
+        aria-label={`${pad}번 코스터`} disabled={phase !== 'repeat'} onClick={event => choose(pad, event.currentTarget)}>{pad}</button>)}
     </div>
     <div className="bar-waiting-actions">
       <p role="status">{prompt}</p>
