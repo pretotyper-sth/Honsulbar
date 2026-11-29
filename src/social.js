@@ -32,15 +32,3 @@ export function audioGain(listener,speaker,partners={},muted=[],angle=0) {
   if (speaker.speaker && !partners[listener.id]) return 1;
   return directionGain(listener.seat, speaker.seat, partners[listener.id] === speaker.id ? 0 : angle);
 }
-export function validPartners(people,pairs) {
-  const result = {};
-  for (const [a,b] of pairs) {
-    const first=people.find(p=>p.id===a), second=people.find(p=>p.id===b);
-    if (first && second && adjacent(first.seat,second.seat) && !result[a] && !result[b]) { result[a]=b;result[b]=a; }
-  }
-  return result;
-}
-export function claimAttendance(wallet,date) {
-  if(wallet.attendanceDate===date) return wallet;
-  return {...wallet,balance:wallet.balance+1000,attendanceDate:date};
-}

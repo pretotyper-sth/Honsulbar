@@ -44,7 +44,7 @@ const scenarios = [
   ]],
   ['입장과 매칭', [
     ['one','서울 1곳'], ['many','서울 5곳'], ['fallback','다른 지역만'], ['filtered','만석 표시·제한 숨김'], ['vacancy','빈자리 알림'],
-    ['empty','빈 방 대기'], ['match','자동 매칭'], ['decline','상대가 거절'], ['expired','시간 초과'],
+    ['empty','빈 방 대기'], ['match-after-game','대기 게임 중 매칭','15초 뒤 게임 안내 · 30초 뒤 매칭'], ['match','자동 매칭'], ['decline','상대가 거절'], ['expired','시간 초과'],
     ['unverified','프로필 미등록'], ['visit-expired','이용시간 초과'], ['bar-rejoin','남은 시간으로 재입장'],
     ['bar-camera','촬영 가이드','내 프로필 → 얼굴 확인하기'],
     ['home-camera-retry-photo','촬영 재시도 · 등록 사진'],
@@ -286,11 +286,11 @@ export function qaRequest(body,method) {
   tick(Date.now());
   if(action==='quick-search'){
     if(data.command==='cancel'){ matchingSince=0; return {result:null}; }
-    if(offerFinished || !['match','decline','expired'].includes(scenario))return {result:null};
+    if(offerFinished || !['match','decline','expired','match-after-game'].includes(scenario))return {result:null};
     if(data.command==='start')matchingSince=Date.now();
     const elapsed=Date.now()-matchingSince;
     const lifetime=scenario==='decline'?8000:scenario==='expired'?12000:90000;
-    if(!matchingSince||elapsed<1500)return {result:null};
+    if(!matchingSince||elapsed<(scenario==='match-after-game'?30000:1500))return {result:null};
     if(elapsed>=lifetime){offerFinished=true;return {result:null};}
     return {result:{id:'qa-offer',region:data.region,number:1,guest:quickGuest,expiresAt:new Date(matchingSince+lifetime).toISOString()}};
   }

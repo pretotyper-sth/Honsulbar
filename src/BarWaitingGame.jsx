@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Minus, Plus, Wine, X } from 'lucide-react';
+import {track} from './ubl';
 
 const COASTER_CENTER = 50;
 const COASTER_RADIUS = 7;
 const MEMORY_PADS = [1, 2, 3];
 const randomPad = () => MEMORY_PADS[Math.floor(Math.random() * MEMORY_PADS.length)];
 
-function CoasterGame() {
+function CoasterGame({onStart, onResult}) {
   const [phase, setPhase] = useState('ready');
   const [streak, setStreak] = useState(0);
   const [best, setBest] = useState(0);
@@ -33,10 +34,12 @@ function CoasterGame() {
       const hit = Math.abs(position.current - COASTER_CENTER) <= COASTER_RADIUS;
       const next = hit ? streak + 1 : 0;
       setStreak(next);
+      onResult();
       setBest(Math.max(best, next));
       setPhase(hit ? 'hit' : 'miss');
       return;
     }
+    onStart();
     position.current = 8;
     if (glass.current) glass.current.style.left = '8%';
     setPhase('moving');
@@ -58,7 +61,7 @@ function CoasterGame() {
   </>;
 }
 
-function CoasterMemory() {
+function CoasterMemory({onStart, onResult}) {
   const [sequence, setSequence] = useState([]);
   const [phase, setPhase] = useState('ready');
   const [flash, setFlash] = useState(null);
@@ -78,6 +81,7 @@ function CoasterMemory() {
   }, [phase, sequence]);
 
   function start() {
+    onStart();
     setInput(0);
     setSequence(phase === 'next' ? [...sequence, randomPad()] : [randomPad(), randomPad()]);
     setPhase('showing');
@@ -85,8 +89,9 @@ function CoasterMemory() {
 
   function choose(pad) {
     if (phase !== 'repeat') return;
-    if (sequence[input] !== pad) { setPhase('miss'); return; }
+    if (sequence[input] !== pad) { onResult(); setPhase('miss'); return; }
     if (input + 1 === sequence.length) {
+      onResult();
       setBest(Math.max(best, sequence.length));
       setPhase('next');
     }
@@ -116,7 +121,7 @@ const MIN_GLASSES = 1;
 const MAX_GLASSES = 12;
 const secretCount = () => Math.floor(Math.random() * MAX_GLASSES) + MIN_GLASSES;
 
-function GuessTheCount() {
+function GuessTheCount({onStart, onResult}) {
   const [target, setTarget] = useState(secretCount);
   const [count, setCount] = useState(6);
   const [attempts, setAttempts] = useState(0);
@@ -130,6 +135,8 @@ function GuessTheCount() {
       setAttempts(0);
       setLastGuess(null);
     } else {
+      if (attempts === 0) onStart();
+      if (count === target) onResult();
       setLastGuess(count);
       setAttempts(value => value + 1);
     }
@@ -160,28 +167,30 @@ const games = [
   { id:'count', label:'잔 수 맞히기', Play:GuessTheCount },
 ];
 
-export function BarWaitingGame({ canPlay, arrivingGuest, safetyPaused, onClose }) {
+export function BarWaitingGame({ canPlay, arrivingGuest, safetyPaused, onClose, inline = false }) {
   const [game, setGame] = useState(games[0]);
   const panel = useRef(null);
   useEffect(() => {
     panel.current?.focus({preventScroll:true});
-    panel.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',block:'center'});
-  }, []);
+    if (!inline) panel.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',block:'center'});
+  }, [inline]);
+  const prefix = inline ? 'lobby' : 'bar';
+  const gameEvent = action => track(`${prefix}_game_${game.id}_${action}`);
   const Play = game.Play;
 
-  return <section ref={panel} tabIndex={-1} id="bar-waiting-game" className="bar-waiting-game" aria-labelledby="bar-waiting-title"
+  return <section ref={panel} tabIndex={-1} id={inline ? "lobby-wait-game-content" : "bar-waiting-game"} className="bar-waiting-game" aria-labelledby={inline ? "lobby-waiting-title" : "bar-waiting-title"}
     onKeyDown={event => {
       if (event.key === 'Escape') { event.stopPropagation(); onClose(true); }
     }}>
     <div className="bar-waiting-header">
-      <h2 id="bar-waiting-title" className="sr-only">혼자 기다리기 게임</h2>
+      <h2 id={inline ? "lobby-waiting-title" : "bar-waiting-title"} className="sr-only">혼자 기다리기 게임</h2>
       {canPlay ? <div className="bar-waiting-choices" role="group" aria-label="게임 선택">
         {games.map(choice => <button key={choice.id} type="button"
-          aria-pressed={game.id === choice.id} onClick={() => setGame(choice)}>{choice.label}</button>)}
+          aria-pressed={game.id === choice.id} onClick={() => {if (choice.id === game.id) return; track(`${prefix}_game_${choice.id}_select`); setGame(choice);}}>{choice.label}</button>)}
       </div> : <span>게임이 멈췄어요</span>}
       <button type="button" className="bar-waiting-close" aria-label="게임 닫기" onClick={event => onClose(event.detail === 0)}><X size={18} aria-hidden="true"/></button>
     </div>
-    {canPlay ? <div className="bar-waiting-body"><Play/></div> : <div className="bar-waiting-actions">
+    {canPlay ? <div className="bar-waiting-body"><Play onStart={() => gameEvent('start')} onResult={() => gameEvent('finish')}/></div> : <div className="bar-waiting-actions">
       <p role="status">{safetyPaused ? '안전 점검 중이에요.' :
         `${arrivingGuest ? `${arrivingGuest}님` : '손님'}이 들어왔어요. 게임을 닫고 인사해 보세요.`}</p>
     </div>}

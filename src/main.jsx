@@ -1,3 +1,5 @@
+import {createReviewPrompt} from './review-prompt';
+import {LobbyWaitingGame} from './LobbyWaitingGame';
 import {ContactBlocking} from './ContactBlocking';
 import {track} from './ubl';
 import {sheetNeedsLogin} from './guest-access';
@@ -8,7 +10,7 @@ import {AccountTransferCode,AccountTransferEntry} from './AccountTransferCode';
 import {visibleCheck,captureFacePair,profileCanSave,PhotoCaptureError,PHOTO_RETRY_HINTS} from './photo-verification';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { IAP, loadFullScreenAd, showFullScreenAd, SafeAreaInsets, NavigationBar, graniteEvent, Screen } from '@apps-in-toss/web-framework';
+import { IAP, loadFullScreenAd, showFullScreenAd, SafeAreaInsets, NavigationBar, graniteEvent, Screen, Review } from '@apps-in-toss/web-framework';
 import { Button, SheetTitle, Waves, BottomSheet, Badge, FaceCaptureNotice, FaceCaptureConsent, CameraVerificationStatus } from './ui';
 import { ArrowRight, Bell, Camera, Check, ChevronDown, Clock3, DoorOpen, Coins, Gamepad2, MessageCircleMore, Mic, MicOff, Plus, Smile, Volume2, VolumeX, Speaker, Wine, X, ZoomIn, Flag, Wallet, Eye, LockKeyhole, ArrowLeftRight, Settings, UserRound } from 'lucide-react';
 import { REGIONS, CAPACITY, DRINKS, DRINK_DURATION_VERSION } from './model';
@@ -173,8 +175,15 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const waitlistAction = useRef(false);
   const [quickSearchStarted, setQuickSearchStarted] = useState(0);
   const [pendingSearch,setPendingSearch]=useState(false);
+  const [reviewPending, setReviewPending] = useState(null);
+  const reviewPrompt = useRef(null);
+  if (!reviewPrompt.current) reviewPrompt.current = createReviewPrompt({
+    isNative:insideToss, isSupported:() => Review.request.isSupported(), request:() => Review.request(),
+    storage:() => localStorage, track,
+  });
   const [quickOffer, setQuickOffer] = useState(null);
   const quickSearchRequest = useRef(Promise.resolve());
+  const lobbyGameDismiss = useRef(null);
   const [config, setConfig] = useState(null);
   const [server, setServer] = useState(null);
   const [loginIntent,setLoginIntent]=useState(null);
@@ -501,6 +510,23 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   const focusRequest = pendingRequests.find(r => r.sender === me && r.kind === 'focus') || null;
   const incomingSeconds = incoming ? Math.max(0, Math.ceil((incoming.expiresAt - now) / 1000)) : 0;
   const reportedIds = useMemo(() => new Set(server?.reportedIds || []), [server?.reportedIds]);
+  useEffect(() => {
+    reviewPrompt.current.observe({memberId:member?.id, visitId:visit?.id,
+      active:screen === 'bar' && inside && !server?.safetyPaused,
+      hasGuests:guests.some(person => !reportedIds.has(person.id)), visible:!document.hidden, at:now});
+  }, [now, screen, inside, member?.id, visit?.id, guests, reportedIds, server?.safetyPaused]);
+  useEffect(() => {
+    if (!reviewPending) return;
+    if (reviewPending !== member?.id || screen === 'bar' || quickSearchStarted) {setReviewPending(null); return;}
+    if (screen !== 'lobby' || sheet || exitOpen || busy || server?.safetyPaused || document.hidden) return;
+    const timer = setTimeout(() => {
+      if (document.hidden) return;
+      setReviewPending(null);
+      void reviewPrompt.current.requestFor(reviewPending);
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [reviewPending, member?.id, screen, sheet, exitOpen, busy, quickSearchStarted, server?.safetyPaused]);
+
   const wallet = { balance: member?.balance ?? 0, drinkId: visit?.drinkId ?? null, attendanceDate: server?.attendanceDate ?? null };
   const currentDrink = DRINKS.find(d => d.id === wallet.drinkId);
   const chosen = drinks.find(d => d.id === selection);
@@ -797,6 +823,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
         if (showTimeWarning) { declineTimeWarning(); return true; }
         if (reactionMenu) { setReactionMenu(false); return true; }
         if (shellDialog) { setShellDialog(null); return true; }
+        if (!sheet && lobbyGameDismiss.current) { lobbyGameDismiss.current(); return true; }
         if (!sheet && waitingGameOpen) { closeWaitingGame(); return true; }
         const dialog = document.querySelector('dialog[open]');
         if (!dialog) return false;
@@ -1760,6 +1787,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
   async function leave({ expired = false } = {}) {
     if (leaving.current) return;
     leaving.current = true;
+    const reviewCandidate = reviewPrompt.current.departure(member?.id);
     resetConversation();
     voice.stop(); setSpeaker(false); setSoundOn(true); setSheet(null);
     setTimeWarningOpen(false);
@@ -1768,6 +1796,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     cancelQuickSearch();
     try {
       const result = await run('leave');
+      if (reviewCandidate) setReviewPending(reviewCandidate);
       if (expired) setToast('이용시간이 끝나 바에서 나왔어요.');
       else if (result?.firstGuestCredit) setToast(`${result.firstGuestCredit.toLocaleString()}P를 돌려드렸어요.`);
     }
@@ -1810,6 +1839,13 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
     ? [returnRoom, ...resultRooms.filter(room => !leftoverFor(room))]
     : resultRooms;
   const quickWaiting = !!quickSearchStarted && !displayedRooms.length;
+  const wasQuickWaiting = useRef(false);
+  useEffect(() => {
+    const waiting = screen === 'lobby' && quickWaiting;
+    if (waiting && !wasQuickWaiting.current) track('lobby_wait_start');
+    if (!waiting && wasQuickWaiting.current && screen === 'lobby' && quickSearchStarted) track('lobby_match_found');
+    wasQuickWaiting.current = waiting;
+  }, [screen, quickWaiting, quickSearchStarted]);
   const canAutoMatch = !!member && !entryRequirement(member);
   const searchingForMatch = screen === 'lobby' && !!quickSearchStarted &&
     (!quickRooms.some(room => room.count < CAPACITY) || !!quickOffer) && canAutoMatch && !server?.safetyPaused;
@@ -2034,14 +2070,16 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
           <div className="quick-hero-visual" aria-hidden="true"><div className="app-spinner quick-wait-spinner"/></div>
           <h1>대화할 자리를 찾고 있어요</h1>
           <p>입장 가능한 혼술바가 생기면 알려드려요.</p>
+          <p className="home-peak-time"><span>집중 시간</span><strong>오후 9시 – 새벽 1시</strong></p>
         </div>
+        {now - quickSearchStarted >= 15000 && !server?.safetyPaused && !sheet && <LobbyWaitingGame key={quickSearchStarted} dismissRef={lobbyGameDismiss}/>}
         <div className="lobby-footer">
           <p className="entry-benefit">먼저 입장하면 혼자 있는 동안엔 이용 시간이 멈춰요.</p>
-          <Button size="xlarge" display="block" disabled={server?.safetyPaused} onClick={()=>proceedEntry({region,firstGuest:true})}>첫 손님으로 기다리기</Button>
-          <Button size="large" variant="weak" display="block" onClick={cancelQuickSearch}>대기 취소</Button>
+          <Button size="xlarge" display="block" disabled={server?.safetyPaused} onClick={()=>{track('lobby_first_guest');proceedEntry({region,firstGuest:true});}}>첫 손님으로 기다리기</Button>
+          <Button size="large" variant="weak" display="block" onClick={()=>{track('lobby_wait_cancel');cancelQuickSearch();}}>대기 취소</Button>
         </div>
       </> : quickSearchStarted ? <>
-        <div className="lobby-heading">
+        <div className="lobby-heading" role="status">
           <h1>{displayedRooms.every(room => room.count >= CAPACITY) ? '지금 열려 있는 혼술바' : displayedRooms.length > 1 ? '어느 혼술바에 갈까요?' : '대화할 자리를 찾았어요'}</h1>
         </div>
         <div className="quick-results-list">
@@ -2062,7 +2100,7 @@ function App({qaControls, qaView, qaStart, qaViewGuide, qaPhotoRetry, QaDirectio
           </section>)}
         </div>
         <div className="lobby-footer">
-          <Button variant="weak" display="block" disabled={server?.safetyPaused} onClick={()=>proceedEntry({region,firstGuest:true})}>내가 만들고 기다리기</Button>
+          <Button variant="weak" display="block" disabled={server?.safetyPaused} onClick={()=>{track('lobby_first_guest');proceedEntry({region,firstGuest:true});}}>내가 만들고 기다리기</Button>
           <Button color="dark" variant="weak" display="block" onClick={cancelQuickSearch}>홈으로</Button>
         </div>
       </> : <>
