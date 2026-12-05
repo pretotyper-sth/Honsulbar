@@ -14,3 +14,19 @@ for (const [name, label] of Object.entries({review_request:'토스 리뷰 요청
  UBL_EVENTS[name] = label;
  UBL_CLIENT_EVENTS.add(name);
 }
+
+for(const [name,label] of Object.entries({magic_offer:'마술 제안 노출',magic_start:'카드 마술 시작',magic_invite:'1:1 마술 제안',magic_accept:'마술 제안 수락',magic_decline:'마술 제안 거절',magic_step:'마술 단계 진행',magic_finish:'마술 결과 확인',magic_cancel:'마술 종료',magic_inspect:'마술 관람 펼치기',magic_fold:'마술 관람 접기'})){UBL_EVENTS[name]=label;UBL_CLIENT_EVENTS.add(name);}
+for(const [name,label] of Object.entries({dice_offer:'럭키 주사위 제안 노출',dice_start:'럭키 주사위 시작',cups_offer:'야바위 제안 노출',cups_start:'야바위 시작'})){UBL_EVENTS[name]=label;UBL_CLIENT_EVENTS.add(name);}
+
+for(const [name,label] of Object.entries({dice_pick:'주사위 홀짝 선택',dice_roll:'주사위 굴리기',dice_end:'주사위 종료',dice_error:'주사위 동작 오류',cups_pick:'야바위 컵 선택',cups_confirm:'야바위 확정',cups_end:'야바위 종료',cups_error:'야바위 동작 오류',magic_error:'마술 동작 오류',secret_invite:'시크릿 룸 초대',secret_accept:'시크릿 룸 초대 수락',secret_decline:'시크릿 룸 초대 거절',secret_cancel:'시크릿 룸 이동 취소',secret_enter:'시크릿 룸 입장',secret_leave:'시크릿 룸 종료',secret_extend:'시크릿 룸 시간 연장',secret_error:'시크릿 룸 동작 오류'})){UBL_EVENTS[name]=label;UBL_CLIENT_EVENTS.add(name);}
+export function barActionEvent(action,data={},success=true,inSecret=false){
+ let event,prefix;
+ if(action==='shell-game'){
+  prefix=data.kind==='dice'?'dice':'cups';const verb={start:'start',pick:'pick',confirm:prefix==='dice'?'roll':'confirm',cancel:'end',dismiss:'end'}[data.op];if(verb)event=`${prefix}_${verb}`;
+ }else if(action==='table-magic'){
+  prefix='magic';event=({start:'magic_start',ready:'magic_step',choose:'magic_step','confirm-row':'magic_step',confirm:'magic_finish',cancel:'magic_cancel',respond:data.accept?'magic_accept':'magic_decline'})[data.op];
+ }else if(action==='secret-room'){
+  prefix='secret';event=({invite:'secret_invite',accept:'secret_accept',decline:'secret_decline',cancel:'secret_cancel',leave:'secret_leave'})[data.op];
+ }else if(action==='order'&&inSecret){prefix='secret';event='secret_extend';}
+ return event?(success?event:`${prefix}_error`):undefined;
+}

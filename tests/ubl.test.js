@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import handler from '../api/service.js';
 import {rpc} from '../server/platform.js';
 import {isUblTest} from '../server/ubl.js';
-import {UBL_CLIENT_EVENTS} from '../src/ubl-events.js';
+import {UBL_CLIENT_EVENTS,barActionEvent,UBL_EVENTS} from '../src/ubl-events.js';
 const call=async(body,token)=>{const out={status:200};await handler({method:'POST',body,headers:token?{authorization:`Bearer ${token}`} :{}},{setHeader(){},status(n){out.status=n;return this;},json(b){out.body=b;return this;}});return out;};
 const ctx=()=>({sid:randomUUID(),visitor:randomUUID()});
 const event=name=>({id:randomUUID(),name,at:new Date().toISOString()});
@@ -44,3 +44,10 @@ test('UBL links anonymous visits, denies forged goals, protects reports, and ded
 });
 
 test("preview deployments remain test data even with production Node mode",()=>{assert.equal(isUblTest({VERCEL_ENV:"preview",NODE_ENV:"production"}),true);assert.equal(isUblTest({VERCEL_ENV:"production",NODE_ENV:"production"}),false);});
+
+test('shared bar actions map to allowed named events without collecting action payloads',()=>{
+ for(const kind of ['dice','cups'])for(const op of ['start','pick','confirm','cancel','dismiss']){const name=barActionEvent('shell-game',{kind,op});assert.ok(UBL_CLIENT_EVENTS.has(name));assert.ok(UBL_EVENTS[name]);assert.equal(barActionEvent('shell-game',{kind,op},false),kind+'_error');}
+ for(const op of ['invite','accept','decline','cancel','leave'])assert.ok(UBL_CLIENT_EVENTS.has(barActionEvent('secret-room',{op})));
+ assert.equal(barActionEvent('secret-room',{op:'ready'}),undefined);assert.equal(barActionEvent('heartbeat',{}),undefined);assert.equal(barActionEvent('order',{},true,false),undefined);assert.equal(barActionEvent('order',{},true,true),'secret_extend');
+ assert.equal(barActionEvent('table-magic',{op:'cancel'}),'magic_cancel');
+});

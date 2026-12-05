@@ -28,3 +28,12 @@ export function navigationBarOptions(inBar = false) {
   // Switching transparency moves the WebView on iOS.
   return { transparentBackground: true, backgroundColor: null, theme: inBar ? 'dark' : 'light' };
 }
+
+export function contextualBarSheet({sheet,previousPrivate,inPrivate,secretPhase,paired,inside}){
+ if(sheet==='secret-receive'&&secretPhase!=='invited')return null;
+ if(sheet==='secret-leave'&&!inPrivate)return null;
+ if(sheet==='couple-games'&&(!paired||!inside||secretPhase&&secretPhase!=='active'))return null;
+ if(previousPrivate&&!inPrivate&&['menu','guest','couple-games','secret-leave'].includes(sheet))return null;
+ if(['greeting','departing','connecting'].includes(secretPhase)&&['menu','guest','table-games','secret-invite','secret-receive'].includes(sheet))return null;
+ return sheet;
+}

@@ -3,7 +3,7 @@ import { Button } from './ui';
 
 export function ExitConfirm({
   open, onClose, onConfirm, title = '온라인 혼술바를 종료할까요?', description,
-  cancelLabel = '취소', confirmLabel = '종료하기', centered = false,
+  cancelLabel = '취소', confirmLabel = '종료하기', centered = false, theme,
 }) {
   const titleId = useId();
   const descriptionId = useId();
@@ -26,7 +26,7 @@ export function ExitConfirm({
     };
   }, [open]);
   if (!open) return null;
-  return <div className={`exit-backdrop${centered ? ' exit-backdrop-centered' : ''}`} onClick={onClose}>
+  return <div className={`exit-backdrop${centered ? ' exit-backdrop-centered' : ''}${theme ? ` exit-theme-${theme}` : ''}`} onClick={onClose}>
     <section className="exit-confirm" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onClick={event => event.stopPropagation()} onKeyDown={event => {
       if (event.key === 'Escape') { event.stopPropagation(); onClose(); }
       if (event.key === 'Tab') {

@@ -662,3 +662,12 @@ test('auto declining swap requests affects the current seat and clears after mov
     await db.close();
   }
 });
+
+test('suggestions are retained for operations and use the existing answer notification flow',async()=>{
+ const {action,snapshot,login,db,one}=await setup();const me=await login('suggestion-test');
+ const {id}=await action(me,'ticket',{kind:'inquiry',category:'건의',message:'대화 주제를 추천해 주는 기능을 건의합니다.'});
+ const ticket=await one('select * from hb_tickets where id=$1',[id]);assert.equal(ticket.category,'건의');assert.equal(ticket.kind,'inquiry');assert.equal(ticket.status,'pending');
+ assert.equal((await snapshot(me)).inquiries.find(t=>t.id===id).category,'건의');
+ await db.query("update hb_tickets set answer='건의해 주신 내용을 확인했어요.' where id=$1",[id]);
+ const updated=await snapshot(me);assert.equal(updated.inquiries.find(t=>t.id===id).status,'answered');assert.ok(updated.notifications.some(n=>n.data.inquiryId===id));
+});

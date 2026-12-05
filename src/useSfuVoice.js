@@ -5,16 +5,17 @@ import { positionsByDistance, sfuTrackIds } from './sfu-selection';
 const EMPTY = [];
 const KEEP_SPEAKER_MS = 1500;
 
-export function useSfuVoice({ enabled, visitId, partnerId, stream, peerIds, guests, seat, gains, pans, prepareAudio }) {
+export function useSfuVoice({ enabled, visitId, roomKey, partnerId, stream, peerIds, guests, seat, gains, pans, prepareAudio }) {
   const session = useRef(null);
   const latest = useRef(null);
   const [talking, setTalking] = useState(EMPTY);
+  const [connected,setConnected]=useState(false);
   const [connecting, setConnecting] = useState(false);
   latest.current = {stream,peerIds,guests,seat,gains,pans};
 
   useEffect(() => {
     if (!enabled) {
-      setTalking(EMPTY);
+      setTalking(EMPTY);setConnected(false);
       setConnecting(false);
       return;
     }
@@ -60,11 +61,11 @@ export function useSfuVoice({ enabled, visitId, partnerId, stream, peerIds, gues
 
     async function connect() {
       if (closed) return;
-      setConnecting(true);
+      setConnecting(true);setConnected(false);
       try {
         const [sdk,{result}] = await Promise.all([
           import('livekit-client'),
-          call('voice-sfu',{visitId,partnerId}),
+          call('voice-sfu',{visitId,roomKey,partnerId}),
         ]);
         if (closed) return;
         const {Room,RoomEvent,Track} = sdk;
@@ -145,7 +146,7 @@ export function useSfuVoice({ enabled, visitId, partnerId, stream, peerIds, gues
         });
         room.on(RoomEvent.Reconnected,()=>{
           if (closed) return;
-          setConnecting(false);
+          setConnecting(false);setConnected(true);
           current.permissionKey = null;
           current.refresh();
         });
@@ -155,7 +156,7 @@ export function useSfuVoice({ enabled, visitId, partnerId, stream, peerIds, gues
           current.published?.stop();
           for (const id of playback.keys()) disconnectTrack(id);
           setTalking(EMPTY);
-          setConnecting(true);
+          setConnecting(true);setConnected(false);
           retry = setTimeout(connect,1500);
         });
         await room.connect(result.url,result.token,{autoSubscribe:false});
@@ -163,7 +164,7 @@ export function useSfuVoice({ enabled, visitId, partnerId, stream, peerIds, gues
           await room.disconnect();
           return;
         }
-        current.connected = true;
+        current.connected = true;setConnected(true);
         current.refresh();
         setConnecting(false);
       } catch (error) {
@@ -185,9 +186,9 @@ export function useSfuVoice({ enabled, visitId, partnerId, stream, peerIds, gues
       room?.disconnect().catch(()=>{});
       setTalking(EMPTY);
     };
-  }, [enabled,visitId,partnerId,prepareAudio]);
+  }, [enabled,visitId,roomKey,partnerId,prepareAudio]);
 
   const peersKey = peerIds.join(',');
   useEffect(() => { session.current?.refresh(); }, [peersKey,stream,seat,guests,gains,pans]);
-  return {resume:prepareAudio,talking,connecting};
+  return {resume:prepareAudio,talking,connecting,connected};
 }

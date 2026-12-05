@@ -37,3 +37,12 @@ test('native layout stays transparent and uses the bar theme only inside the bar
   assert.deepEqual(navigationBarOptions(true), { transparentBackground: true, backgroundColor: null, theme: 'dark' });
   assert.deepEqual(navigationBarOptions(false), { transparentBackground: true, backgroundColor: null, theme: 'light' });
 });
+
+test('room exit and invitation cancellation dismiss stale context while unrelated dialogs remain',async()=>{
+ const {contextualBarSheet}=await import('../src/miniapp-back.js');
+ for(const sheet of ['menu','guest','couple-games','secret-leave'])assert.equal(contextualBarSheet({sheet,previousPrivate:true,inPrivate:false,inside:true,paired:false}),null);
+ assert.equal(contextualBarSheet({sheet:'secret-receive',secretPhase:null}),null);
+ assert.equal(contextualBarSheet({sheet:'guest',secretPhase:'greeting'}),null);
+ assert.equal(contextualBarSheet({sheet:'menu',inPrivate:true,secretPhase:'active'}),'menu');
+ assert.equal(contextualBarSheet({sheet:'report',previousPrivate:true,inPrivate:false}),'report');
+});

@@ -4,6 +4,7 @@ import { BASE_DRINK_MINUTES, DRINKS, REGIONS } from './model.js';
 
 export const BAR_THEME_LABELS = {
   original:'클래식 바', izakaya:'일본 이자카야', speakeasy:'미국 재즈 바', holiday:'크리스마스 바',
+  rooftop:'루프톱 바', greenhouse:'별빛 바', aurora:'오로라 바', tropical:'선셋 트로피컬 바', sunset:'선셋 시티 바',
 };
 
 export const BAR_OPERATIONS_DEFAULTS = {

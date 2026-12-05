@@ -32,6 +32,7 @@ export function useMesh({ enabled, selfId, peerIds, stream, iceServers, gains, p
   const wantedPeers = useRef(new Set(peerIds));
   const incomingSignals = useRef(new Map());
   wantedPeers.current = new Set(peerIds);
+  const [connected,setConnected]=useState([]);
   const [talking, setTalking] = useState([]);
   const [reconnecting, setReconnecting] = useState([]);
   track.current = stream?.getAudioTracks().find(item => item.readyState === 'live') || null;
@@ -330,6 +331,8 @@ export function useMesh({ enabled, selfId, peerIds, stream, iceServers, gains, p
         if (rms > 0.014) peer.lastVoiceAt = now;
         if (now - (peer.lastVoiceAt ?? 0) < 550) next.push(id);
       }
+      const live=[...peers.current].filter(([,peer])=>peer.pc.connectionState==='connected').map(([id])=>id);
+      setConnected(previous=>previous.join()===live.join()?previous:live);
       setTalking(previous => (previous.join() === next.join() ? previous : next));
       setReconnecting(previous => (previous.join() === recovering.join() ? previous : recovering));
     }, 250);
@@ -341,5 +344,5 @@ export function useMesh({ enabled, selfId, peerIds, stream, iceServers, gains, p
     if(document.hidden || !enabled || !evidenceEnabled || !(gains[id]>0) || !peer?.lastSampleAt || Date.now()-peer.lastSampleAt>2000)return null;
     return evidencePayload(peer.evidence);
   };
-  return { receive, talking, reconnecting, resume: audio, evidenceFor, recordingStream };
+  return { receive, connected, talking, reconnecting, resume: audio, evidenceFor, recordingStream };
 }

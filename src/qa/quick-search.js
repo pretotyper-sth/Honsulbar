@@ -1,3 +1,4 @@
+import {PAIR_QA_GROUPS} from './pair-scenarios.js';
 import { CAPACITY, DRINKS, BASE_DRINK_MINUTES } from '../model';
 import photo1 from '../../scripts/sample-portraits/man-one.jpg?inline';
 import photo2 from '../../scripts/sample-portraits/woman-one.jpg?inline';
@@ -13,20 +14,7 @@ const makeGuest = (seat, index = 0) => ({
 });
 const quickGuest = makeGuest(1);
 const scenarios = [
-  ['야바위 · 두 사람과 관전', [
-    ['bar-pair-request','1:1 수락 전·후','수락하면 게임 아이콘 등장'],
-    ['bar-pair-shell','함께 섞고 선택하기','내 화면·상대·관전자 동시 연결'],
-    ['bar-pair-disagree','서로 다른 컵 선택'],
-    ['bar-pair-ready','같은 컵 · 한 명이 확정','상대의 추가 확정 없이 결과 공개'],
-    ['bar-pair-hit','정답 결과'],
-    ['bar-pair-miss','오답 결과'],
-    ['bar-pair-watch','주변 손님의 관전'],
-    ['bar-pair-flat','2D에서 관전','관전자 화면에서 선택 · 참여자는 1인칭'],
-    ['bar-pair-left-lamp','왼쪽 등 자리 야바위','등은 옆으로 · 컵을 누르면 관전'],
-    ['bar-pair-right-lamp','오른쪽 등 자리 야바위'],
-    ['bar-pair-ending','대화 종료·자리 이동','전체 대화로 돌아가거나 빈자리로 이동'],
-    ['bar-pair-expiring','종료 후 자동 정리','1분 대기의 마지막 5초 상태'],
-  ]],
+  ...PAIR_QA_GROUPS,
   ['홈 · 계정과 결제', [
     ['home-sub-active','구독 중 탈퇴','설정 → 회원탈퇴 · 해지 안내'],
     ['home-sub-canceled','해지 후 남은 기간에 탈퇴','설정 → 회원탈퇴 · 탈퇴 가능'],
@@ -52,7 +40,7 @@ const scenarios = [
   ]],
   ['바 화면과 이용 시간', [
     ['view-guide','첫 입장 시점 안내','홈에서 혼술바에 입장해 확인'],
-    ['bar-third','기본 3D·옷 색·소리 방향'], ['bar-first','1인칭'], ['bar-flat','2D'], ['bar-full','12석 만석'],
+    ['bar-third','기본 3D·옷 색·소리 방향'], ['bar-first','1인칭'], ['bar-full','12석 만석'],
     ['bar-remote-facing','다른 손님 의자 회전·퇴장'], ['bar-solo','혼자 대기 · 20:00'], ['bar-arrival','5초 뒤 손님 입장'], ['bar-departure','5초 뒤 손님 퇴장'],
     ['bar-low','5분 미만 경고'], ['bar-ended','이용 시간 종료'], ['bar-order','한 잔 더 주문'], ['bar-held-drink','손에 든 잔 · 잔량과 이동'],
     ['bar-host','사장 자리 · 시간 제한 없음'],
@@ -60,12 +48,6 @@ const scenarios = [
     ['bar-reaction-layer','이모지와 빈자리 버튼','이모지를 눌러 빈자리 버튼 위에 표시되는지 확인'],
     ['bar-gift-incoming','한 잔 받기'],
     ['bar-gift-outgoing','먼 자리 손님에게 한 잔 보내기','10번 손님에게 보내면 3초 뒤 수락'],
-  ]],
-  ['바 테마', [
-    ['bar-theme-original','클래식 바'],
-    ['bar-theme-izakaya','일본 이자카야','종이등과 사케 선반'],
-    ['bar-theme-speakeasy','미국 재즈 바 · 레코드와 황동 장식'],
-    ['bar-theme-holiday','크리스마스 바','트리와 반짝이는 전구'],
   ]],
   ['자리 이동과 맞교환', [
     ['bar-move','빈자리 이동·내 발소리'], ['bar-move-near','옆자리 인사 후 이동'], ['bar-move-host','사장 자리로 이동'],
@@ -266,6 +248,7 @@ function tick(now) {
 
 export async function pairLabRequest(body,method='POST') {
   const role=new URLSearchParams(location.search).get('qaRole')||'a';
+  if(import.meta.env.VITE_WEB_DEMO==='1')return (await import('./demo-client')).demoRequest(role,body,method);
   const response=await fetch('/__pair-qa?role='+encodeURIComponent(role),{method,headers:{'Content-Type':'application/json'},body:method==='POST'?JSON.stringify(body):undefined});
   const value=await response.json();
   if(!response.ok)throw Object.assign(new Error(value.error),{status:response.status});

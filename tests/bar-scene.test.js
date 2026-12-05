@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { barThemes } from '../src/bar-themes.js';
-import { TABLE_LAMPS, LAMP_SLIDE_MS, lampSlideAt, shellLampTargets, shellTrayPosition, avatarOutfit, avatarPose, barSeats, cameraPitch, FIRST_PERSON_WALK_SPEED, flatFacingIndicator, firstPersonWalk, barVoice, paintBar, partnerFacing, seatWalk, swapWalk, walkCue, wrapFacing } from '../src/bar-scene.js';
+import { TABLE_LAMPS, LAMP_VISIBLE, LAMP_HIDE_MS, lampVisibilityAt, tableLampVisibility, shellTrayPosition, avatarOutfit, avatarPose, barSeats, cameraPitch, FIRST_PERSON_WALK_SPEED, flatFacingIndicator, firstPersonWalk, barVoice, paintBar, partnerFacing, seatWalk, swapWalk, walkCue, wrapFacing } from '../src/bar-scene.js';
 
 test('walking sounds follow the steps and play one impact on sitting', () => {
   const walk = seatWalk(0, 5);
@@ -114,7 +114,7 @@ test('bar themes add distinct decor and ambient motion without moving seat marke
     const before = sceneFor(theme);
     const after = sceneFor(theme,1900);
     assert.deepEqual(before.points,after.points);
-    if (theme.id === 'holiday') assert.notDeepEqual(before.geometry,after.geometry);
+    if (['holiday','greenhouse','aurora','rooftop','tropical','sunset'].includes(theme.id)) assert.notDeepEqual(before.geometry,after.geometry);
     else assert.deepEqual(before.geometry,after.geometry);
   }
 });
@@ -220,28 +220,17 @@ test('the accelerated first-person route reaches each footstep and the seat in h
 });
 
 
-test('games stay between the pair on the counter; obstructing lamps slide aside and restore',()=>{
- for(const seats of [[0,1],[9,10]]){
-  const game={seats},tray=shellTrayPosition(seats);
-  assert.equal(tray[1],(barSeats[seats[0]][1]+barSeats[seats[1]][1])/2);
-  const targets=shellLampTargets([game]);
-  assert.notDeepEqual(targets,TABLE_LAMPS);
-  const motion={from:TABLE_LAMPS,to:targets,startedAt:100};
-  assert.deepEqual(lampSlideAt(motion,100),TABLE_LAMPS);
-  assert.deepEqual(lampSlideAt(motion,100+LAMP_SLIDE_MS),targets);
-  assert.deepEqual(lampSlideAt({from:targets,to:shellLampTargets([]),startedAt:1000},2000),TABLE_LAMPS);
- }
- const games=[{seats:[0,1]},{seats:[2,3]},{seats:[4,5]},{seats:[6,7]},{seats:[9,10]}];
- for(const [x,z] of shellLampTargets(games))for(const {seats} of games){
-  const [tx,tz]=shellTrayPosition(seats);
-  assert.ok(Math.abs(tx-x)>=1.05||Math.abs(tz-z)>=.65);
- }
- const motion={from:TABLE_LAMPS,to:shellLampTargets([{seats:[0,1]}]),startedAt:0};
- const halfway=lampSlideAt(motion,LAMP_SLIDE_MS/2);
- assert.notDeepEqual(halfway,motion.from);assert.notDeepEqual(halfway,motion.to);
- assert.deepEqual(shellTrayPosition([4,5]),[-1.17,1.92]);
- assert.deepEqual(shellTrayPosition([5,6]),[1.17,1.92]);
+test('only obstructing lamps hide without moving; parallel games and cancellations preserve independent visibility',()=>{
  assert.deepEqual(TABLE_LAMPS,[[-2.78,-2.95],[2.78,-2.95],[0,1.92]]);
+ const left={seats:[0,1]},right={seats:[9,10]},front={seats:[5]};
+ assert.deepEqual(tableLampVisibility([left]),[0,1,1]);assert.deepEqual(tableLampVisibility([right]),[1,0,1]);
+ assert.deepEqual(tableLampVisibility([left,{seats:[1]}]),[0,1,1]);assert.deepEqual(tableLampVisibility([{seats:[1]}]),[0,1,1]);
+ assert.deepEqual(tableLampVisibility([left,right]),[0,0,1]);assert.deepEqual(tableLampVisibility([left,right,front]),[0,0,0]);
+ assert.deepEqual(tableLampVisibility([right]),[1,0,1]);assert.deepEqual(tableLampVisibility([]),LAMP_VISIBLE);
+ assert.deepEqual(tableLampVisibility([{...left,phase:'invited'}]),LAMP_VISIBLE);
+ const motion={from:LAMP_VISIBLE,to:tableLampVisibility([left]),startedAt:100};
+ assert.deepEqual(lampVisibilityAt(motion,100),LAMP_VISIBLE);assert.deepEqual(lampVisibilityAt(motion,100+LAMP_HIDE_MS),[0,1,1]);assert.equal(lampVisibilityAt(motion,100+LAMP_HIDE_MS/2)[0],.5);
+ const restore={from:lampVisibilityAt(motion,200),to:LAMP_VISIBLE,startedAt:200};assert.deepEqual(lampVisibilityAt(restore,200+LAMP_HIDE_MS),LAMP_VISIBLE);
 });
 
 test('preview and revealed cups tilt away from a contrasting ball with clear space between both meshes',()=>{

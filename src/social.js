@@ -32,3 +32,8 @@ export function audioGain(listener,speaker,partners={},muted=[],angle=0) {
   if (speaker.speaker && !partners[listener.id]) return 1;
   return directionGain(listener.seat, speaker.seat, partners[listener.id] === speaker.id ? 0 : angle);
 }
+
+// Shared table reactions are visual only; voicePeerIds still controls audio/signaling peers.
+export function reactionPeerIds(guests,partners,blocked=new Set(),sharedTable=false) {
+  return sharedTable?guests.filter(g=>!blocked.has(g.id)).map(g=>g.id):voicePeerIds(guests,partners,blocked);
+}

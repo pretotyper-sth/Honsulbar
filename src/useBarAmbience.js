@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { shuffleBarMusic } from './bar-music';
 import { normalizeBarMusic } from './bar-music-level';
 
-export function useBarAmbience({ active, soundOn, prepareAudio, level=1, tracks }) {
+export function useBarAmbience({ active, soundOn, prepareAudio, level=1, tracks,theme }) {
   const music = useRef(null);
   const playlistKey = tracks?.join(',');
   const volume = active && soundOn ? level * 0.056925 : 0;
@@ -39,8 +39,9 @@ export function useBarAmbience({ active, soundOn, prepareAudio, level=1, tracks 
         const item = { element, output };
         let queue = [], previousTrack;
         const selectNext = () => {
-          if (!queue.length) queue = shuffleBarMusic(previousTrack, playlistKey?.split(','));
+          if (!queue.length) queue = shuffleBarMusic(previousTrack, playlistKey?.split(','),theme);
           previousTrack = queue.shift();
+          if(!previousTrack)return;
           element.src = `${import.meta.env.BASE_URL}audio/lounge/${previousTrack.file}.m4a`;
         };
         element.onended = () => {
@@ -54,7 +55,7 @@ export function useBarAmbience({ active, soundOn, prepareAudio, level=1, tracks 
       }
     }
     play(music.current);
-  }, [play, prepareAudio, playlistKey]);
+  }, [play, prepareAudio, playlistKey,theme]);
 
   const pause = useCallback(() => music.current?.element.pause(), []);
 
@@ -67,7 +68,7 @@ export function useBarAmbience({ active, soundOn, prepareAudio, level=1, tracks 
     item.element.load();
     item.output.close();
     music.current = null;
-  }, [playlistKey]);
+  }, [playlistKey,theme]);
 
   useEffect(() => {
     const syncPlayback = () => {

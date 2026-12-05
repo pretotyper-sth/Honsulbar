@@ -95,8 +95,9 @@ async function request(body, method = 'POST', {signal} = {}) {
 }
 
 export const getConfig = () => serviceRequest(null, 'GET');
-setUblSender(events=>request({action:'ubl',analytics:ublContext(),events}));
+setUblSender(import.meta.env.VITE_WEB_DEMO==='1'?async()=>({accepted:true}):events=>request({action:'ubl',analytics:ublContext(),events}));
 export async function getBarOperations(signal) {
+  if(import.meta.env.VITE_WEB_DEMO==='1')return {...(await import('./bar-operations')).BAR_OPERATIONS_DEFAULTS};
   const response = await fetch(`${API_BASE}/api/service?barOperations=1`, {signal});
   if (!response.ok) throw new ApiError('운영 설정을 불러오지 못했어요.',response.status);
   return (await response.json()).settings;

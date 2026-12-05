@@ -174,8 +174,8 @@ const games = [
   { id:'count', label:'잔 수 맞히기', Play:GuessTheCount },
 ];
 
-export function BarWaitingGame({ canPlay, arrivingGuest, safetyPaused, onClose, inline = false }) {
-  const [game, setGame] = useState(games[0]);
+export function BarWaitingGame({ canPlay, arrivingGuest, safetyPaused, onClose, inline = false, initialGame }) {
+  const [game, setGame] = useState(games.find(game=>game.id===initialGame)||games[0]);
   const panel = useRef(null);
   useEffect(() => {
     panel.current?.focus({preventScroll:true});

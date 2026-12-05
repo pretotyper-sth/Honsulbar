@@ -1,3 +1,4 @@
+import {tableMagicEnabled,changeTableMagic,addTableMagic} from '../server/table-magic.js';
 import {contactsEnabled,contactHash,contactEntries,contactState} from '../server/contact-blocks.js';
 import {ingestUbl,serverUbl} from '../server/ubl.js';
 import {UBL_EVENTS} from '../src/ubl-events.js';
@@ -21,7 +22,8 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {checkProfilePhoto,verifyPhoto,warmPhotoVerifier} from '../server/photo-verification.js';
 import {localAdminReady,createLocalAdminSession,AppError,authenticate,admin,database,rpc,toss,decryptField,isAdult,newToken,hash,dispatchOutbox,sbUrl,signPhoto,photoMatches,skuPoints,findProduct,rewardedAdGroupId,subscriptionSku,isSubscriptionSku,parseTossTime,pushAvailableTemplate,pushReplyTemplate,isProduction,identityKey} from '../server/platform.js';
 const snapshot = async args => {
- const state=await addPairShellGames(await safetySnapshot(args,{database,rpc}),{database});
+ const state=await addTableMagic(await addPairShellGames(await safetySnapshot(args,{database,rpc}),{database}),{database});
+ state.secretRoomEnabled=process.env.HB_SECRET_ROOMS_ENABLED==='1';
  const gate=await rpc('hb_contact_gate',{p_member:args.p_member}).catch(()=>({enabled:false}));
  if(state.member)state.member.contactPhoneRequired=gate.enabled&&!gate.verified;
  return state;
@@ -32,7 +34,7 @@ async function readBarOperations() {
  return {settings:validateBarOperations({...BAR_OPERATIONS_DEFAULTS,...row.settings}),revision:row.revision};
 }
 
-const allowedActions=new Set(['state','profile','ticket','read','region','waitlist','enter','order','leave','heartbeat','move','request','respond','cancel','focus-end','preview','signal','shell-game','ad-start','ad-claim','block']);
+const allowedActions=new Set(['state','profile','ticket','read','region','waitlist','enter','order','leave','heartbeat','move','request','respond','cancel','focus-end','preview','signal','secret-room','table-magic','shell-game','ad-start','ad-claim','block']);
 const origins=new Set(['https://honsulbar-app.vercel.app','https://honsulbar.apps.tossmini.com','https://honsulbar.private-apps.tossmini.com','https://honsulbar.web.tossmini.com','https://honsulbar.private-web.tossmini.com']);
 function withPhotos(value,viewer,quick=false){
  const expires=Math.floor(Date.now()/60000)*60+300;
@@ -76,7 +78,7 @@ export default async function handler(req,res) {
   const action=req.method==='GET'?'config':body.action;
   if(action==='dev-admin-login')return res.json({token:createLocalAdminSession()});
   if(action==='ubl'){const member=req.headers.authorization?await authenticate(req):null;return res.json({accepted:await ingestUbl(body.analytics,body.events,member)});}
-  if(action==='config')return res.json({contactBlockingReady:await contactsEnabled().catch(()=>false),localAdminReady:localAdminReady(),shellGamesReady:pairShellEnabled(),tossSfuReady:!fullVoiceReady()&&!voiceEvidenceReady()&&tossSfuReady(),tossSfuPilot:!fullVoiceReady()&&!voiceEvidenceReady()?tossSfuPilot():null,tossVoiceRelayReady:tossVoiceRelayReady(),playReviewReady:playReviewReady(),accountTransferReady:process.env.HB_ACCOUNT_TRANSFER_ENABLED==='1',ageTestReady:ageTestReady(),androidPushReady:androidPushReady(),androidAuthReady:process.env.HB_ANDROID_AUTH_ENABLED==='1',voiceEvidenceReady:voiceEvidenceReady()&&!fullVoiceReady(),signupConsentReady:true,fullVoiceReady:fullVoiceReady(),voiceConsentVersion:VOICE_CONSENT_VERSION,apiReady:!!(sbUrl()&&process.env.SUPABASE_SERVICE_ROLE_KEY),loginReady:!!(process.env.TOSS_CLIENT_CERT_BASE64&&process.env.TOSS_CLIENT_KEY_BASE64&&process.env.TOSS_DECRYPTION_KEY&&process.env.TOSS_AAD),devLogin:!isProduction()&&process.env.HB_DEV_LOGIN==='1',supabaseUrl:sbUrl(),supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_ANON_KEY||'',adGroupId:rewardedAdGroupId(),products:skuPoints(),subscriptionSku:subscriptionSku(),pushAvailableTemplate:pushAvailableTemplate(),pushReplyTemplate:pushReplyTemplate(),iceServers:process.env.WEBRTC_ICE_SERVERS?JSON.parse(process.env.WEBRTC_ICE_SERVERS):[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]});
+  if(action==='config')return res.json({contactBlockingReady:await contactsEnabled().catch(()=>false),localAdminReady:localAdminReady(),tableMagicReady:tableMagicEnabled(),shellGamesReady:pairShellEnabled(),tossSfuReady:!fullVoiceReady()&&!voiceEvidenceReady()&&tossSfuReady(),tossSfuPilot:!fullVoiceReady()&&!voiceEvidenceReady()?tossSfuPilot():null,tossVoiceRelayReady:tossVoiceRelayReady(),playReviewReady:playReviewReady(),accountTransferReady:process.env.HB_ACCOUNT_TRANSFER_ENABLED==='1',ageTestReady:ageTestReady(),androidPushReady:androidPushReady(),androidAuthReady:process.env.HB_ANDROID_AUTH_ENABLED==='1',voiceEvidenceReady:voiceEvidenceReady()&&!fullVoiceReady(),signupConsentReady:true,fullVoiceReady:fullVoiceReady(),voiceConsentVersion:VOICE_CONSENT_VERSION,apiReady:!!(sbUrl()&&process.env.SUPABASE_SERVICE_ROLE_KEY),loginReady:!!(process.env.TOSS_CLIENT_CERT_BASE64&&process.env.TOSS_CLIENT_KEY_BASE64&&process.env.TOSS_DECRYPTION_KEY&&process.env.TOSS_AAD),devLogin:!isProduction()&&process.env.HB_DEV_LOGIN==='1',supabaseUrl:sbUrl(),supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_PUBLISHABLE_KEY||process.env.VITE_SUPABASE_ANON_KEY||'',adGroupId:rewardedAdGroupId(),products:skuPoints(),subscriptionSku:subscriptionSku(),pushAvailableTemplate:pushAvailableTemplate(),pushReplyTemplate:pushReplyTemplate(),iceServers:process.env.WEBRTC_ICE_SERVERS?JSON.parse(process.env.WEBRTC_ICE_SERVERS):[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]});
   if(action==='login'){
    const code=typeof body.authorizationCode==='string'?body.authorizationCode.trim():'';
    const referrer=String(body.referrer||'').trim().toUpperCase();
@@ -484,6 +486,19 @@ export default async function handler(req,res) {
      profileUpdate={p_member:member,p_session_hash:sessionHash,p_data:data};
     }
    }
+  }
+  if(action==='table-magic') {
+   if(!tableMagicEnabled())throw new AppError('마술을 준비 중이에요.',409);
+   const state=await snapshot({p_member:member});
+   let result;
+   try {result=await changeTableMagic({member,data:body.data||{},state,database});}
+   catch(error){if(error.status===409)throw new AppError(error.message,409);throw error;}
+   return res.json({result,state:withPhotos(await snapshot({p_member:member}),member)});
+  }
+  if(action==='secret-room') {
+   if(body.data?.op==='invite'&&process.env.HB_SECRET_ROOMS_ENABLED!=='1')throw new AppError('시크릿 룸을 준비 중이에요.',409);
+   const result=await rpc('hb_secret_action',{p_member:member,p_data:body.data||{}});
+   return res.json({result,state:withPhotos(await snapshot({p_member:member}),member)});
   }
   if(action==='shell-game') {
    if(!pairShellEnabled())throw new AppError('게임을 준비 중이에요.',409);

@@ -59,9 +59,45 @@ export const barThemes = [
     entryWall: ['#625246', '#504436', '#3e362e'],
     bottles: ['#bd8875', '#935d52', '#6b433b'],
   }),
+  createTheme('rooftop', ['#1c2939','#29313d'], '#f1cf96', {
+    wood:['#aa8568','#766047','#564536'],trim:['#536575','#394958','#283744'],
+    metal:['#e6c997','#b29468','#7f694c'],upholstery:['#7b9b9a','#567979','#3c595b'],
+    lamp:['#fce9bf','#dec28a','#af915b'],floor:['#34434d','#3e4d57','#46535c','#394852'],
+    rearWall:['#2d4359','#23374c','#1b2b40'],sideWall:['#485b6c','#354957','#263b4b'],
+    entryWall:['#4e5d6a','#3b4a59','#2b3a49'],bottles:['#9aaeb7','#718d98','#4f6978'],
+  }),
+  // Retain the stored theme id when replacing the greenhouse concept.
+  createTheme('greenhouse', ['#25223b','#382a48'], '#f8d99d', {
+    wood:['#9e809f','#725777','#503d5b'],trim:['#655274','#463751','#30283c'],
+    metal:['#f5d99b','#c4a765','#94783f'],upholstery:['#ad8db8','#806395','#59446c'],
+    lamp:['#fff0ca','#edd093','#c3a46a'],floor:['#3b334a','#453b54','#51415d','#40364d'],
+    rearWall:['#403453','#2e2645','#211d36'],sideWall:['#5c496b','#453652','#30273d'],
+    entryWall:['#635070','#4a3957','#342a40'],bottles:['#c3a2b8','#94768e','#674e6a'],
+  }),
+  createTheme('aurora', ['#222c3c','#3b3447'], '#ffe0a2', {
+    wood:['#b29a84','#877260','#645545'],trim:['#6f6a6e','#504c58','#343143'],
+    metal:['#f3dba1','#c5af7f','#988466'],upholstery:['#b19ca5','#8b7488','#654f69'],
+    lamp:['#fff0c6','#efce94','#bd9b6e'],floor:['#443d48','#4f4651','#5b4e58','#483f4a'],
+    rearWall:['#405366','#2c3f51','#1d2e41'],sideWall:['#646174','#4b495f','#34364d'],
+    entryWall:['#716776','#564e65','#3d3c53'],bottles:['#c1b7b1','#9e929c','#746d80'],
+  }),
+  createTheme('tropical', ['#452c37','#634035'], '#ffd5a2', {
+    wood:['#c89472','#986a51','#704c3c'],trim:['#90604b','#644135','#452e2a'],
+    metal:['#f8d69e','#ceac70','#9b7c50'],upholstery:['#c18c87','#96656a','#70494f'],
+    lamp:['#fff0c9','#f5cd92','#cb9c63'],floor:['#594039','#63483e','#715044','#5d423b'],
+    rearWall:['#a06d70','#7d505e','#573b4f'],sideWall:['#886b64','#6c504f','#4d3b44'],
+    entryWall:['#8c6b5d','#694e48','#4c393b'],bottles:['#d2b18c','#a99171','#7d7059'],
+  }),
+  createTheme('sunset', ['#353243','#584047'], '#ffdaa0', {
+    wood:['#b68b73','#8a6553','#634b40'],trim:['#73606a','#51434f','#352f3d'],
+    metal:['#f4d3a0','#c6a374','#96784f'],upholstery:['#9ba2b3','#737f97','#505c76'],
+    lamp:['#fff0c5','#f0ca90','#bd965f'],floor:['#453b45','#51424c','#5e4b54','#493d48'],
+    rearWall:['#76687e','#554b66','#39374f'],sideWall:['#826c79','#635264','#473e53'],
+    entryWall:['#887064','#665257','#493e4c'],bottles:['#ccad9f','#a18a8b','#766576'],
+  }),
 ];
 
-export function themeForBar(room) {
+export function themeForBar(room,at=new Date()) {
   if (!room?.region || !room?.number) return barThemes[0];
   // Mix the whole room identity so nearby branches and regions do not form blocks of one theme.
   let hash = 2166136261;
@@ -71,5 +107,7 @@ export function themeForBar(room) {
   hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
   hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
   hash ^= hash >>> 16;
-  return barThemes[(hash >>> 0) % barThemes.length];
+  const christmasCampaign=+at>=Date.parse('2026-11-30T15:00:00Z')&&+at<Date.parse('2026-12-31T15:00:00Z');
+  const pool=christmasCampaign?[...barThemes,barThemes[3],barThemes[3]]:barThemes;
+  return pool[(hash >>> 0) % pool.length];
 }

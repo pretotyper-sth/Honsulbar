@@ -1,12 +1,16 @@
 import React, {useEffect,useRef,useState} from 'react';
 import {scenarios,setScenario,pairLabRequest} from './quick-search';
+import {pairQaOptions} from './pair-scenarios';
+import {installQaScrollBridge} from './scroll-bridge';
 import leftVoice from './audio/left.wav?inline';
 import rightVoice from './audio/right.wav?inline';
 import './qa.css';
 
-const requestedScenario = new URLSearchParams(location.search).get('qa');
+const requestedScenario = new URLSearchParams(location.search).get('qa')?.replace(/^bar-theme-/, 'bar-pair-theme-');
+document.documentElement.classList.add('qa-preview');
 const initialScenario = scenarios.some(([, cases])=>cases.some(([id])=>id===requestedScenario)) ? requestedScenario : 'many';
 setScenario(initialScenario);
+if(initialScenario.startsWith('bar-pair-')&&!new URLSearchParams(location.search).has('qaRole')){const url=new URL(location.href);url.searchParams.set('qaRole',pairQaOptions(initialScenario).role||'a');history.replaceState(history.state,'',url);}
 
 const voiceSamples = { left:leftVoice, right:rightVoice };
 const sideFor = (seat, guestSeat) => guestSeat < (seat === 11 ? 5 : seat) ? 'left' : 'right';
@@ -92,32 +96,45 @@ function DirectionAudio({ guests, seat, gains, pans, prepareAudio }) {
 }
 
 export default function QuickSearchQa({App}) {
+  useEffect(installQaScrollBridge,[]);
+  const [demoAuto,setDemoAuto]=useState(!new URLSearchParams(location.search).has('manual'));
+  useEffect(()=>{if(import.meta.env.VITE_WEB_DEMO==='1')pairLabRequest({action:'demo-auto',data:{enabled:demoAuto}}).catch(()=>{});},[demoAuto]);
   const [revision,setRevision]=useState(0);
   const [active,setActive]=useState(initialScenario);
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(false),[preparing,setPreparing]=useState(false),[ready,setReady]=useState(!initialScenario.startsWith('bar-pair-')),[qaError,setQaError]=useState('');
+  const qaTools=useRef(null);
+  async function prepareInitial(){setQaError('');try{await pairLabRequest({action:'lab-prepare',data:{scenario:initialScenario}});setReady(true);}catch(e){setQaError(e.message);}}
+  useEffect(()=>{if(initialScenario.startsWith('bar-pair-'))prepareInitial();},[]);
+  const options=pairQaOptions(active),role=new URLSearchParams(location.search).get('qaRole')||'a';
   const requestedView=new URLSearchParams(location.search).get('qaView');
-  const view=['first','third','flat'].includes(requestedView)?requestedView:active==='bar-first'||active==='bar-swap-first'?'first':active==='bar-flat'||active==='bar-pair-flat'?'flat':undefined;
+  const view=['first','third'].includes(requestedView)?requestedView:active==='bar-first'||active==='bar-swap-first'?'first':active.startsWith('bar-pair-')?options.view:undefined;
   const retry=active.startsWith('home-camera-retry-')?active.split('-').at(-1):undefined;
   const start=active==='bar-camera'||retry?'profile':active==='home-inquiry'?'inquiry'
-    :active.startsWith('bar-swap-') && !['bar-swap-out','bar-swap-no'].includes(active)?'incoming':undefined;
+    :active.startsWith('bar-swap-') && !['bar-swap-out','bar-swap-no'].includes(active)?'incoming':role==='a'?options.start:undefined;
+  if(!ready)return <main className="qa-loading"><h1>공유 테스트 방 준비 중</h1>{qaError&&<><p role="alert">{qaError}</p><button onClick={prepareInitial}>다시 준비하기</button></>}</main>;
   return <App key={revision} qaView={view} QaDirectionAudio={active==='bar-host-direction'||active==='bar-guest-direction'?DirectionAudio:undefined} qaStart={start} qaPhotoRetry={retry} qaViewGuide={active==='view-guide'} qaControls={
     <>
-      {active.startsWith('bar-pair-') && <div className="qa-pair-tools"><strong>공유 QA · {new URLSearchParams(location.search).get('qaRole')==='b'?'상대':new URLSearchParams(location.search).get('qaRole')==='c'?'관전자':'내 화면'}</strong><div><a target="pair-qa-overview" href="/__pair-lab">동시에 보기</a>{[['a','내 화면'],['b','상대 화면'],['c','관전자']].map(([role,label])=><a key={role} target={"pair-qa-"+role} href={"/?qa="+active+"&qaRole="+role}>{label} 열기</a>)}<button type="button" onClick={()=>pairLabRequest({action:'lab-reset',data:{scenario:active}}).then(()=>setRevision(v=>v+1))}>공유 방 초기화</button></div><small>선택과 결과는 세 화면에 함께 보여요 · 관전자는 구경만 할 수 있어요.</small></div>}
-      <button type="button" className="qa-trigger" aria-expanded={open} aria-controls="qa-scenarios" onClick={()=>setOpen(value=>!value)}>QA 테스트</button>
+      <button type="button" className="qa-trigger" aria-expanded={open} aria-controls="qa-scenarios" onClick={()=>{if(qaTools.current)qaTools.current.open=false;setOpen(value=>!value);}}>QA 테스트</button>
       {open && <section id="qa-scenarios" className="qa-scenarios" aria-label="QA 시나리오" onKeyDown={e=>{if(e.key==='Escape')setOpen(false);}}>
         <div className="qa-heading">
           <h2>QA 테스트</h2>
           <button type="button" onClick={()=>setOpen(false)}>닫기</button>
         </div>
+      {active.startsWith('bar-pair-') && <details className="qa-pair-tools qa-menu-tools" ref={qaTools}><summary>{import.meta.env.VITE_WEB_DEMO==='1'?'체험 도구':'공유 QA'} · {new URLSearchParams(location.search).get('qaRole')==='b'?'상대':new URLSearchParams(location.search).get('qaRole')==='c'?'관전자':'내 화면'}</summary><div>{import.meta.env.VITE_WEB_DEMO==='1'&&<><a href="/demo.html" target="_top">체험 메뉴</a><button onClick={()=>setDemoAuto(v=>!v)}>상대 자동 응답 {demoAuto?'켜짐':'꺼짐'}</button><button onClick={()=>pairLabRequest({action:'lab-topup'}).then(()=>setRevision(v=>v+1)).catch(e=>setQaError(e.message))}>가상 50,000P 받기</button></>}<a target="pair-qa-overview" href={(import.meta.env.VITE_WEB_DEMO==='1'?"/demo.html?manual=1&scenario=":"/__pair-lab?scenario=")+active}>동시에 보기</a>{[['a','내 화면'],['b','상대 화면'],['c','관전자']].map(([role,label])=><a key={role} target={"pair-qa-"+role} href={"/?qa="+active+"&qaRole="+role}>{label} 열기</a>)}<button type="button" disabled={preparing} onClick={async()=>{setPreparing(true);setQaError('');try{await pairLabRequest({action:'lab-reset',data:{scenario:active}});setRevision(v=>v+1);if(qaTools.current)qaTools.current.open=false;}catch(e){setQaError(e.message);}finally{setPreparing(false);}}}>공유 방 초기화</button></div><small>같은 테스트 방을 공유해요 · 초기화하면 세 화면에 적용돼요.</small></details>}
+        {qaError&&<p className="qa-error" role="alert">{qaError}</p>}{preparing&&<p role="status">테스트 장면을 준비하고 있어요.</p>}
         {scenarios.map(([name,cases])=><div key={name} className="qa-group">
           <h3>{name}</h3>
           <div>
-            {cases.map(([id,label,hint])=><button key={id} type="button" aria-pressed={active===id} onClick={async()=>{
-              if(id.startsWith('bar-pair-'))await pairLabRequest({action:'lab-reset',data:{scenario:id}});
-              setScenario(id);
-              setActive(id);
-              setRevision(value=>value+1);
-              setOpen(false);
+            {cases.map(([id,label,hint])=><button key={id} data-qa-case={id} type="button" aria-pressed={active===id} disabled={preparing} onClick={async()=>{
+              setPreparing(true);setQaError('');
+              try{
+                if(id.startsWith('bar-pair-')&&window.parent!==window&&new URLSearchParams(location.search).has('qaLab')&&import.meta.env.VITE_WEB_DEMO!=='1'){window.parent.postMessage({type:'honsulbar-qa-case',id},location.origin);return;}
+                if(id.startsWith('bar-pair-'))await pairLabRequest({action:'lab-reset',data:{scenario:id}});
+                const url=new URL(location.href);url.searchParams.set('qa',id);
+                if(id.startsWith('bar-pair-')){url.searchParams.set('qaView',pairQaOptions(id).view);url.searchParams.set('qaRole',pairQaOptions(id).role||'a');}
+                else{url.searchParams.delete('qaRole');url.searchParams.delete('qaView');}
+                history.replaceState(history.state,'',url);setScenario(id);setActive(id);setRevision(value=>value+1);setOpen(false);
+              }catch(e){setQaError(e.message);}finally{setPreparing(false);}
             }}>{label}{hint && <small>{hint}</small>}</button>)}
           </div>
         </div>)}

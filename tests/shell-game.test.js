@@ -5,6 +5,18 @@ import {createPairGameLab} from '../server/pair-game-qa.js';
 const make=()=>newShellRound({id:'round1',players:['a','b'],seats:[4,5],seed:42,ball:1,now:1000});
 const pick=(r,who,cup)=>shellAction(r,who,{op:'pick',cup,roundId:r.id},6000);
 const confirm=(r,who)=>shellAction(r,who,{op:'confirm',cup:r.picks[who],roundId:r.id},6000);
+test('personal cups accept one player, hide the answer, and isolate simultaneous solo rounds',()=>{
+ let now=10000;const lab=createPairGameLab({clock:()=>now});lab.reset('bar-pair-shell-offer');
+ assert.equal(lab.snapshot('a').qaShellOffer,true);assert.equal(lab.snapshot('b').qaShellOffer,false);
+ const action=(role,op,data={})=>lab.request(role,{action:'shell-game',data:{op,personal:true,...data}});
+ const first=action('a','start').result,second=action('b','start').result;
+ assert.equal(lab.snapshot('c').shellGames.length,2);assert.notEqual(first.id,second.id);assert.equal(first.answer,undefined);assert.deepEqual(first.players,['pair-qa-a']);
+ now+=8000;action('a','pick',{roundId:first.id,cup:0});const revealed=action('a','confirm',{roundId:first.id,cup:0}).result;
+ assert.equal(revealed.phase,'revealed');assert.equal(typeof revealed.answer,'number');
+ action('a','cancel',{roundId:first.id});assert.equal(lab.snapshot('c').shellGames.length,1);assert.equal(lab.snapshot('b').shellGames[0].id,second.id);
+ assert.throws(()=>action('c','pick',{roundId:second.id,cup:0}),/끝났/);
+ lab.request('b',{action:'move',data:{seat:7}});assert.equal(lab.snapshot('c').shellGames.length,0);
+});
 test('all cup paths agree across clients and carry the previewed ball to the authoritative answer',()=>{
  for(let seed=0;seed<100;seed++){
   const round=newShellRound({id:'r',players:['a','b'],seats:[0,1],seed,ball:seed%3,now:0});
@@ -76,4 +88,14 @@ test('either participant can dismiss a finished round for all views and start ag
  assert.notEqual(lab.snapshot('b').shellGames[0].id,game.id);
  assert.throws(()=>lab.request('b',{action:'shell-game',data:{op:'dismiss',roundId:game.id}}),/다른 판/);
  assert.equal(lab.snapshot('c').shellGames.length,1);
+});
+
+test('either participant can cancel an active game, spectators and stale requests cannot',()=>{
+ const lab=createPairGameLab();lab.request('a',{action:'shell-game',data:{op:'start'}});
+ const game=lab.snapshot('a').shellGames[0];
+ assert.throws(()=>shellAction(game,'pair-qa-c',{op:'cancel',roundId:game.id}),/구경/);
+ assert.throws(()=>shellAction(game,'pair-qa-a',{op:'cancel',roundId:'stale'}),/다른 판/);
+ lab.request('b',{action:'shell-game',data:{op:'cancel',roundId:game.id}});
+ for(const role of ['a','b','c'])assert.deepEqual(lab.snapshot(role).shellGames,[]);
+ lab.request('a',{action:'shell-game',data:{op:'start'}});assert.ok(lab.snapshot('a').shellGames[0]);
 });

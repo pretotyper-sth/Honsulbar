@@ -80,7 +80,7 @@ function contextLine(ctx) {
   return `신고 당시 ${room}${same}${seats ? ` · ${seats}` : ''}${at}`;
 }
 
-const ADMIN_SECTIONS = [['analytics','구독 대시보드'],['coupons','쿠폰 관리'],['operations','운영 설정'],['tickets','신고·문의'],['health','시스템 점검']];
+const ADMIN_SECTIONS = [['analytics','구독 대시보드'],['coupons','쿠폰 관리'],['operations','운영 설정'],['tickets','신고·문의·건의'],['health','시스템 점검']];
 function readAdminSection(){const hash=location.hash.slice(1),legacy={'ubl-title':'analytics','coupons-title':'coupons','bar-operations-heading':'operations'};return legacy[hash]|| (ADMIN_SECTIONS.some(([id])=>id===hash)?hash:'analytics');}
 export function AdminPage() {
   const [section,setSection]=useState(readAdminSection);
@@ -262,7 +262,7 @@ export function AdminPage() {
     <div className="admin-panel" hidden={section!=='operations'}><AdminBarOperations token={token} request={adminCall} styles={styles}/></div>
     <div className="admin-panel" hidden={section!=='tickets'}>
     {data?.stats && <section style={{ ...styles.card, background: stats.overdue ? '#fff5f5' : '#f9fafb' }}>
-      <p style={{ margin: 0, fontWeight: 700 }}>미처리 신고 {stats.openReports ?? 0} · 미처리 문의 {stats.openInquiries ?? 0} · <span style={{ color: stats.overdue ? '#de3412' : undefined }}>24시간 초과 {stats.overdue ?? 0}</span> · 제한 중 {stats.banned ?? 0}</p>
+      <p style={{ margin: 0, fontWeight: 700 }}>미처리 신고 {stats.openReports ?? 0} · 미처리 문의·건의 {stats.openInquiries ?? 0} · <span style={{ color: stats.overdue ? '#de3412' : undefined }}>24시간 초과 {stats.overdue ?? 0}</span> · 제한 중 {stats.banned ?? 0}</p>
       <p style={{ ...styles.meta, margin: '8px 0 0' }}>오늘 {['signup', 'login', 'enter', 'report', 'purchase', 'subscribe', 'ad-claim', 'restrict'].map(name => `${DAY_LABELS[name]} ${day[name] || 0}`).join(' · ')}</p>
     </section>}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -271,9 +271,9 @@ export function AdminPage() {
     </div>
 
 
-    {loading && <p role="status" style={styles.meta}>문의·신고를 불러오고 있어요.</p>}
+    {loading && <p role="status" style={styles.meta}>신고·문의·건의를 불러오고 있어요.</p>}
     {data?.outbox?.length > 0 && <p style={styles.meta}>발송 대기 알림 {data.outbox.length}건{data.outbox.some(item => item.last_error === 'configuration_required') ? ' · 메일/푸시 설정이 필요해요' : ''}</p>}
-    {data && !data.tickets.length && <p style={styles.meta}>접수된 문의가 없어요.</p>}
+    {data && !data.tickets.length && <p style={styles.meta}>접수된 신고·문의·건의가 없어요.</p>}
     {data?.tickets.map(ticket => {
       const overdue = isOverdue(ticket);
       const reporter = party(data.members, ticket.member_id);
@@ -282,7 +282,7 @@ export function AdminPage() {
       const summary = data.summaries?.[ticket.target_id];
       return <section key={ticket.id} style={{ ...styles.card, ...(overdue ? { borderColor: '#f15b50', background: '#fff8f7' } : {}) }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-          <strong>{ticket.kind === 'report' ? '🚩 신고' : '문의'} · {ticket.category}</strong>
+          <strong>{ticket.kind === 'report' ? '🚩 신고' : ticket.category==='건의'?'건의':'문의'}{ticket.category!=='건의'&&` · ${ticket.category}`}</strong>
           <span style={{ ...styles.meta, color: overdue ? '#de3412' : undefined, fontWeight: overdue ? 700 : 400 }}>{STATUS[ticket.status]} · {elapsedLabel(ticket.created_at)}{overdue ? ' · 24시간 초과' : ''}</span>
         </div>
         <p style={styles.meta}>{new Date(ticket.created_at).toLocaleString('ko-KR')} · 접수 {reporter ? `${reporter.nickname} (${ticket.member_id?.slice(0, 8) || '탈퇴'})` : '탈퇴'}{target ? ` · 대상 ${target.nickname} (${ticket.target_id.slice(0, 8)})` : ''}{banLabel(target?.banned_until) ? ` · ${banLabel(target.banned_until)}` : ''}{banLabel(reporter?.banned_until) ? ` · 접수자 ${banLabel(reporter.banned_until)}` : ''}</p>

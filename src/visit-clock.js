@@ -10,7 +10,7 @@ export function syncVisitClock(previous, state, receivedAt, action) {
   const visit = state.visit;
   if (!visit) return null;
   const seconds = Math.max(0, visit.seconds);
-  const paused = state.safetyPaused || (!visit.away && (visit.soloPaused || (visit.seat === 11 && !state.seatNeutralClock)));
+  const paused = state.secretReturn || state.secretRoom?.phase==='greeting' || state.secretRoom?.phase==='departing' || state.safetyPaused || (!visit.away && (visit.soloPaused || (visit.seat === 11 && !state.seatNeutralClock)));
   if (paused) {
     if (previous?.visitId === visit.id && previous.deadline === null && previous.seconds === seconds) return previous;
     return { visitId:visit.id, deadline:null, seconds };

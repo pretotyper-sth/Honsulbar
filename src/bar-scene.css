@@ -233,6 +233,8 @@ html:has(.app[data-bar-theme]:not([data-bar-theme="original"])) {
   --bar-themed-accent:var(--bar-accent);
   --bar-themed-line:var(--bar-line);
 }
+html:has(.app[data-bar-theme="rooftop"]){--bar-top:#1c2939;--bar-mid:#25313f;--bar-base:#29313d;--bar-ink:#f7eedc;--bar-muted:#cad1d3;--bar-surface:#3a4a57;--bar-accent:#e6c997;--bar-line:#7e8e96;--bar-control:#495a67;--bar-panel:#2d3d4d}
+html:has(.app[data-bar-theme="greenhouse"]){--bar-top:#25223b;--bar-mid:#30263f;--bar-base:#382a48;--bar-ink:#fff2df;--bar-muted:#e1cfe6;--bar-surface:#51405f;--bar-accent:#f5d99b;--bar-line:#9983a2;--bar-control:#644c73;--bar-panel:#3b2d4b}
 html:has(.app.bar-active),
 html:has(.app.bar-active) body {
   background:var(--bar-base);
@@ -513,7 +515,7 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
 }
 .bar-music-slider output {
   width:max-content;
-  font-size:10px;
+  font-size:9px;
   text-align:center;
   font-variant-numeric:tabular-nums;
   white-space:nowrap;
@@ -695,3 +697,11 @@ html.in-toss .ait-gnb-fill:has(+ .app.bar-active) {
 
 .bar-scene .seat.occupied.male { border:2px solid #80b8e6; }
 .bar-scene .seat.occupied.female { border:2px solid #e69cba; }
+
+.bar-scene-third .seat-wrap[data-secret-walking="true"]{width:var(--avatar-size);height:var(--avatar-size)}
+.bar-scene .seat-wrap[data-secret-walking="true"]>:not(.seat){display:none}
+
+html:has(.app[data-bar-theme="aurora"]){--bar-top:#222c3c;--bar-mid:#30334a;--bar-base:#3b3447;--bar-ink:#fff2df;--bar-muted:#ddd1d9;--bar-surface:#585063;--bar-accent:#f5dcaa;--bar-line:#9c8c9c;--bar-control:#6b5f72;--bar-panel:#433e55}
+html:has(.app[data-bar-theme="tropical"]){--bar-top:#452c37;--bar-mid:#56373a;--bar-base:#634035;--bar-ink:#fff1df;--bar-muted:#ecd1ba;--bar-surface:#80594d;--bar-accent:#f8d69e;--bar-line:#bd9476;--bar-control:#936755;--bar-panel:#694a44}
+
+html:has(.app[data-bar-theme="sunset"]){--bar-top:#353243;--bar-mid:#453848;--bar-base:#584047;--bar-ink:#fff0df;--bar-muted:#e4ced0;--bar-surface:#725560;--bar-accent:#f4d3a0;--bar-line:#b39493;--bar-control:#886872;--bar-panel:#5a4756}

@@ -59,13 +59,17 @@ const MIGRATIONS = [
   '20261128_ubl_monitoring.sql',
   '20261128_solo_departure_entitlements.sql',
   '20261129_waiting_games_review_ubl.sql',
+  '20261202_table_magic.sql',
+  '20261202_secret_rooms.sql',
+  '20261205_solo_shell_game.sql',
+  '20261205_bar_game_ubl.sql',
 ];
 const TABLES = new Set([
   'hb_safety_ops', 'hb_voice_evidence', 'hb_voice_consents', 'hb_push_devices', 'hb_android_ad_claims', 'hb_account_transfers', 'hb_auth_cleanup',
   'hb_members', 'hb_sessions', 'hb_tickets', 'hb_outbox', 'hb_visits', 'hb_rooms',
   'hb_ledger', 'hb_notifications', 'hb_waitlist', 'hb_requests', 'hb_focus',
   'toss_login_links', 'hb_orders', 'hb_ad_claims', 'hb_events',
-  'hb_contact_phones', 'hb_contact_blocks', 'hb_contact_config', 'hb_coupons', 'hb_coupon_attempts', 'hb_pair_shell_games', 'hb_bar_operations', 'hb_photo_checks', 'hb_photo_challenges', 'hb_restrictions', 'hb_photo_access',
+  'hb_contact_phones', 'hb_contact_blocks', 'hb_contact_config', 'hb_coupons', 'hb_coupon_attempts', 'hb_pair_shell_games', 'hb_table_magic', 'hb_secret_sessions', 'hb_secret_declines', 'hb_secret_payments', 'hb_bar_operations', 'hb_photo_checks', 'hb_photo_challenges', 'hb_restrictions', 'hb_photo_access',
 ]);
 const GUESTS = [
   { key: '91880001', nick: '느긋한 토끼', gender: 'male', drink: 'highball', file: '1.jpg' },
